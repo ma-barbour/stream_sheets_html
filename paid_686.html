@@ -39,13 +39,13 @@
         /* Chart specific styling */
         .chart-row { 
             display: grid; 
-            grid-template-columns: 85px 1fr; 
+            grid-template-columns: 24px 80px 1fr; 
             align-items: center; 
-            gap: 10px; 
+            gap: 8px; 
             margin-bottom: 16px; 
         }
         @media (min-width: 640px) { 
-            .chart-row { grid-template-columns: 160px 1fr; gap: 16px; margin-bottom: 16px; } 
+            .chart-row { grid-template-columns: 28px 160px 1fr; gap: 14px; margin-bottom: 16px; } 
         }
 
         /* Game Log specific layout */
@@ -256,17 +256,7 @@
             margin-top: -2px;
         }
         .filtered-out { opacity: 0.3; }
-        .filtered-out { opacity: 0.3; }
-        @keyframes activeDotPulse {
-            0%, 100% {
-                transform: translateX(-50%) scale(0.85);
-                opacity: 0.45;
-            }
-            50% {
-                transform: translateX(-50%) scale(1.25);
-                opacity: 1;
-            }
-        }
+
         .active-date-pulse {
             background-color: #9D00FF !important;
             color: #ffffff !important;
@@ -363,6 +353,15 @@
         let gameLogsData = [];
         let ppDataMap = {};
         let toiRanksMap = {};
+        let goalDepsSeasonMap = {};
+        let assistDepsSeasonMap = {};
+        let goalDeps2wMap = {};
+        let assistDeps2wMap = {};
+        let xgDepsSeasonMap = {};
+        let oiXgDepsSeasonMap = {};
+        let xgDeps2wMap = {};
+        let oiXgDeps2wMap = {};
+        let bpDepsMode = 'season';
         let skaterList = [];
         let opponentXGMap = {};
         let logoMap = {};
@@ -606,6 +605,54 @@
                     });
                 }
 
+                // 10. Process Goal & Assist Dependencies
+                const groupDeps = (arr) => {
+                    const map = {};
+                    if (!Array.isArray(arr)) return map;
+                    arr.forEach(row => {
+                        if (!row || !row.key) return;
+                        const k = String(row.key);
+                        if (!map[k]) map[k] = [];
+                        map[k].push({
+                            partnerId: row.partner_id ? String(row.partner_id) : '',
+                            partner: row.partner || 'Unknown',
+                            count: parseInt(row.count) || 0,
+                            primary: parseInt(row.primary) || 0,
+                            total: parseInt(row.total) || 0,
+                            pct: parseFloat(row.pct) || 0
+                        });
+                    });
+                    return map;
+                };
+
+                goalDepsSeasonMap   = groupDeps(jsonData.goal_deps_season);
+                assistDepsSeasonMap = groupDeps(jsonData.assist_deps_season);
+                goalDeps2wMap       = groupDeps(jsonData.goal_deps_2w);
+                assistDeps2wMap     = groupDeps(jsonData.assist_deps_2w);
+                
+                const groupXgDeps = (arr) => {
+                    const map = {};
+                    if (!Array.isArray(arr)) return map;
+                    arr.forEach(row => {
+                        if (!row || !row.key) return;
+                        const k = String(row.key);
+                        if (!map[k]) map[k] = [];
+                        map[k].push({
+                            partnerId: row.partner_id ? String(row.partner_id) : '',
+                            partner: row.partner || 'Unknown',
+                            val: parseFloat(row.val) || 0,
+                            total: parseFloat(row.total) || 0,
+                            pct: parseFloat(row.pct) || 0
+                        });
+                    });
+                    return map;
+                };
+
+                xgDepsSeasonMap   = groupXgDeps(jsonData.xg_deps_season);
+                oiXgDepsSeasonMap = groupXgDeps(jsonData.oi_xg_deps_season);
+                xgDeps2wMap       = groupXgDeps(jsonData.xg_deps_2w);
+                oiXgDeps2wMap     = groupXgDeps(jsonData.oi_xg_deps_2w);
+                
                 // PRE-LOAD Current Skater with Top Leader
                 let leadersSorted = [...statsData].sort((a, b) => {
                     if (b.xg_gp !== a.xg_gp) return b.xg_gp - a.xg_gp;
@@ -1028,6 +1075,53 @@
             selectedCompareSkaters = selectedCompareSkaters.filter(id => id !== statsId);
             renderContent();
         }
+        
+        function updateCompareNavBadge() {
+            const btn = document.getElementById('btn-compare');
+            if (!btn) return;
+            const count = selectedCompareSkaters.length;
+            btn.textContent = count > 0 ? `COMPARE (${count})` : 'COMPARE';
+        }
+
+        function toggleCompareSkater(e, statsId, btn) {
+            e.stopPropagation(); // Prevents the row click from jumping to Game Logs
+            const idx = selectedCompareSkaters.indexOf(statsId);
+            const isNowAdded = idx === -1;
+
+            if (isNowAdded) {
+                selectedCompareSkaters.push(statsId);
+            } else {
+                selectedCompareSkaters.splice(idx, 1);
+            }
+
+            updateCompareNavBadge();
+
+            if (btn) {
+                btn.className = isNowAdded
+                    ? 'w-6 h-6 md:w-7 md:h-7 rounded-full flex items-center justify-center transition-all shrink-0 bg-[#001F3F] text-white shadow-sm'
+                    : 'w-6 h-6 md:w-7 md:h-7 rounded-full flex items-center justify-center transition-all shrink-0 bg-gray-100 text-gray-400 hover:bg-[#001F3F] hover:text-white';
+                btn.title = isNowAdded ? 'Remove from Compare' : 'Add to Compare';
+                btn.innerHTML = isNowAdded
+                    ? `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>`
+                    : `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M12 4v16m8-8H4"></path></svg>`;
+            }
+        }
+
+        function addCompareSkater(statsId) {
+            if (!selectedCompareSkaters.includes(statsId)) {
+                selectedCompareSkaters.push(statsId);
+            }
+            updateCompareNavBadge();
+            renderContent();
+            const d = document.getElementById('compare-add-dropdown');
+            if (d) d.classList.add('hidden');
+        }
+
+        function removeCompareSkater(statsId) {
+            selectedCompareSkaters = selectedCompareSkaters.filter(id => id !== statsId);
+            updateCompareNavBadge();
+            renderContent();
+        }
 
         function createXGSection(title, players) {
             const div = document.createElement('div');
@@ -1037,7 +1131,35 @@
             let html = `<div class="flex items-center gap-4 mb-6 md:mb-8">${logoUrl ? `<img src="${logoUrl}" class="w-8 h-8 md:w-12 md:h-12 object-contain">` : `<div class="w-8 h-8 md:w-12 md:h-12 bg-gray-100 flex items-center justify-center text-xs font-black">${currentTeam[0]}</div>`}<h3 class="text-[12px] md:text-[14px] font-black tracking-[0.2em] text-gray-400 uppercase">${title}</h3></div>`;
             players.forEach(p => {
                 const totalW = (p.total / maxTotal) * 100, xgPct = (p.xg_gp / p.total) * 100, oiPct = (p.oi_xg_gp / p.total) * 100;
-                html += `<div class="chart-row"><div class="skater-name" title="${p.skater}">${p.skater}</div><div class="bar-container"><div class="flex h-full overflow-hidden" style="width: ${totalW}%; border-radius: 6px;"><div class="bar-xg h-full" style="width: ${xgPct}%"><span class="label-text label-xg">${p.xg_gp.toFixed(2)}</span></div><div class="bar-oi h-full" style="width: ${oiPct}%">${p.oi_xg_gp > 0 ? `<span class="label-text label-oi">${p.oi_xg_gp.toFixed(2)}</span>` : ''}</div></div></div></div>`;
+                const isAdded = selectedCompareSkaters.includes(p.statsId);
+                const btnClasses = isAdded
+                    ? 'bg-[#001F3F] text-white shadow-sm'
+                    : 'bg-gray-100 text-gray-400 hover:bg-[#001F3F] hover:text-white';
+                const btnIcon = isAdded
+                    ? `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>`
+                    : `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M12 4v16m8-8H4"></path></svg>`;
+
+                html += `
+                    <div class="chart-row cursor-pointer group rounded-xl px-2 py-1 -mx-2 hover:bg-blue-50/40 transition-colors"
+                         onclick="jumpToGameLogSkater(this.dataset.name, this.dataset.id)"
+                         data-name="${p.skater}"
+                         data-id="${p.statsId}"
+                         title="View ${p.skater} game logs">
+                        <button type="button"
+                                onclick="toggleCompareSkater(event, this.dataset.id, this)"
+                                data-id="${p.statsId}"
+                                title="${isAdded ? 'Remove from Compare' : 'Add to Compare'}"
+                                class="w-6 h-6 md:w-7 md:h-7 rounded-full flex items-center justify-center transition-all shrink-0 ${btnClasses}">
+                            ${btnIcon}
+                        </button>
+                        <div class="skater-name group-hover:text-blue-600 transition-colors">${p.skater}</div>
+                        <div class="bar-container">
+                            <div class="flex h-full overflow-hidden" style="width: ${totalW}%; border-radius: 6px;">
+                                <div class="bar-xg h-full" style="width: ${xgPct}%"><span class="label-text label-xg">${p.xg_gp.toFixed(2)}</span></div>
+                                <div class="bar-oi h-full" style="width: ${oiPct}%">${p.oi_xg_gp > 0 ? `<span class="label-text label-oi">${p.oi_xg_gp.toFixed(2)}</span>` : ''}</div>
+                            </div>
+                        </div>
+                    </div>`;
             });
             div.innerHTML = html;
             return div;
@@ -1152,7 +1274,9 @@
                         <div class="flex items-center gap-2 md:gap-3"><div class="w-4 h-4 md:w-6 md:h-6 bg-[#9D00FF] rounded shadow-sm"></div><span class="text-[8px] md:text-[9px] font-black text-gray-400 uppercase tracking-widest">On-Ice xG/GP</span></div>
                     </div>
                     <p class="text-[7px] md:text-[9px] text-gray-400 font-black uppercase tracking-widest text-center max-w-sm md:max-w-xl leading-relaxed">
-                        ALL DATA EXCLUDE EMPTY NETS<br>ALL ON-ICE DATA EXCLUDE THE SKATER'S OWN XG
+                        ALL DATA EXCLUDE EMPTY NETS<br>
+                        ALL ON-ICE DATA EXCLUDE THE SKATER'S OWN XG<br>
+                        <span class="text-[#001F3F] mt-1 inline-block">CLICK ANY SKATER TO VIEW GAME LOGS • TAP + TO COMPARE</span>
                     </p>
                 </div>
                 <div id="charts-container" class="space-y-12"></div>
@@ -1449,6 +1573,80 @@
                 </div>`;
         }
 
+        function getRecentPPBumpSkaters() {
+            const getPP = (log) => (ppDataMap[log.key] && ppDataMap[log.key][log.date]) || 0;
+
+            // 1. Identify every (team, date) game where the team actually had a power play
+            const teamGamesWithPP = new Set();
+            const logsByKey = {};
+
+            gameLogsData.forEach(log => {
+                if (!log.key || !log.date) return;
+                const team = (log.team || '').toUpperCase();
+                if (team && ((log.pp || 0) > 0 || getPP(log) > 0)) {
+                    teamGamesWithPP.add(`${team}_${log.date}`);
+                }
+                if (!logsByKey[log.key]) logsByKey[log.key] = [];
+                logsByKey[log.key].push(log);
+            });
+
+            const bumped = [];
+
+            skaterList.forEach(s => {
+                // 2. Drop games where that skater's team had 0 power plays, newest first
+                const validLogs = (logsByKey[s.id] || [])
+                    .filter(log => {
+                        const team = (log.team || '').toUpperCase();
+                        return team && teamGamesWithPP.has(`${team}_${log.date}`);
+                    })
+                    .sort((a, b) => b.date.localeCompare(a.date));
+
+                // Need at least 5 games with a team PP (last 2 + 3 prior games)
+                if (validLogs.length < 5) return;
+
+                const lastTwo = validLogs.slice(0, 2);
+                const priorThree = validLogs.slice(2, 5);
+                const priorGames = validLogs.slice(2);
+
+                const lastTwoPPs = lastTwo.map(getPP);
+                const priorThreePPs = priorThree.map(getPP);
+                const priorPPs = priorGames.map(getPP);
+
+                const lastTwoAvg = lastTwoPPs.reduce((sum, v) => sum + v, 0) / lastTwoPPs.length;
+                const priorAvg = priorPPs.reduce((sum, v) => sum + v, 0) / priorPPs.length;
+
+                // 3. Require >50% in each of last 2 PP games, <50% in each of the 3 before that, and <50% prior avg
+                if (
+                    lastTwoPPs.every(v => v > 50) &&
+                    priorThreePPs.every(v => v < 50) &&
+                    priorAvg < 50
+                ) {
+                    bumped.push({
+                        id: s.id,
+                        name: s.name,
+                        pos: s.pos,
+                        team: (s.team || '').toUpperCase(),
+                        lastTwoAvg,
+                        lastTwoPPs: [...lastTwoPPs].reverse(), // chronological: G-2 -> G-1
+                        priorAvg,
+                        priorCount: priorGames.length,
+                        bump: lastTwoAvg - priorAvg
+                    });
+                }
+            });
+
+            return bumped.sort((a, b) => (b.bump !== a.bump ? b.bump - a.bump : b.lastTwoAvg - a.lastTwoAvg));
+        }
+
+        function jumpToGameLogSkater(name, id) {
+            currentSkater = name;
+            currentSkaterId = id;
+            switchPage('gamelogs');
+            const navBtn = document.getElementById('btn-gamelogs');
+            if (navBtn) navBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        
         function renderGameLogsPage(container) {
             if (!dataFetchStatus.gameLogs) {
                 container.innerHTML = `<div class="py-32 text-center text-[10px] font-black uppercase tracking-[0.3em] text-gray-400 animate-pulse">Syncing Game Logs...</div>`;
@@ -1569,6 +1767,73 @@
 
             section.innerHTML = legend + xAxisTitle + `<div>${rows}</div>` + chartHtml;
             container.appendChild(section);
+            
+            // Separate container: Recent Power Play Bump
+            const bumpSkaters = getRecentPPBumpSkaters();
+            const bumpSection = document.createElement('section');
+            bumpSection.className = "mt-8 md:mt-10 bg-white rounded-3xl md:rounded-[3rem] shadow-2xl shadow-gray-200/40 border border-gray-50 p-6 md:p-12 relative animate-fade-in";
+
+            const bumpRowsHtml = bumpSkaters.length > 0
+                ? `
+                    <div class="w-full max-w-3xl mx-auto">
+                        <table class="w-full">
+                            <thead>
+                                <tr class="border-b border-gray-100">
+                                    <th class="text-left py-3 px-2 text-[9px] md:text-[11px] font-black tracking-[0.15em] text-gray-400 uppercase">Skater</th>
+                                    <th class="text-center py-3 px-1.5 text-[9px] md:text-[11px] font-black tracking-[0.15em] text-gray-400 uppercase">Prior PP%</th>
+                                    <th class="text-center py-3 px-1.5 text-[9px] md:text-[11px] font-black tracking-[0.15em] text-gray-400 uppercase">Last 2 PP%</th>
+                                    <th class="text-center py-3 px-1.5 text-[9px] md:text-[11px] font-black tracking-[0.15em] text-gray-400 uppercase">Bump</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${bumpSkaters.map(p => {
+                                    const logo = logoMap[p.team];
+                                    const isSelected = p.id === currentSkaterId;
+                                    const lastTwoBreakdown = p.lastTwoPPs.map(v => `${Math.round(v)}%`).join(' • ');
+                                    return `
+                                        <tr onclick="jumpToGameLogSkater(this.dataset.name, this.dataset.id)" data-name="${p.name}" data-id="${p.id}" class="border-b border-gray-50 hover:bg-blue-50/40 transition-colors cursor-pointer ${isSelected ? 'bg-blue-50/60' : ''}">
+                                            <td class="py-3.5 px-2">
+                                                <div class="flex items-center gap-2.5 md:gap-3">
+                                                    ${logo ? `<img src="${logo}" class="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0">` : `<div class="w-7 h-7 md:w-10 md:h-10 bg-gray-100 rounded-lg shrink-0"></div>`}
+                                                    <div class="flex flex-col leading-tight min-w-0">
+                                                        <span class="text-xs md:text-sm font-black text-[#001F3F] truncate">${p.name}</span>
+                                                        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">${p.pos} • ${p.team}</span>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td class="text-center py-3.5 px-1.5">
+                                                <div class="flex flex-col items-center">
+                                                    <span class="text-xs md:text-sm font-black text-gray-500">${Math.round(p.priorAvg)}%</span>
+                                                    <span class="text-[8px] font-bold text-gray-300 uppercase">${p.priorCount} GP</span>
+                                                </div>
+                                            </td>
+                                            <td class="text-center py-3.5 px-1.5">
+                                                <div class="flex flex-col items-center">
+                                                    <span class="inline-block px-2 py-1 rounded-lg shadow-sm bg-[#FFEE00] border border-yellow-400/50 animate-pp-pulse text-xs md:text-sm font-black text-[#001F3F]">${Math.round(p.lastTwoAvg)}%</span>
+                                                    <span class="mt-1 text-[8px] font-bold text-gray-400 whitespace-nowrap">${lastTwoBreakdown}</span>
+                                                </div>
+                                            </td>
+                                            <td class="text-center py-3.5 px-1.5">
+                                                <span class="text-xs md:text-sm font-black text-[#9D00FF]">+${Math.round(p.bump)}%</span>
+                                            </td>
+                                        </tr>`;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>`
+                : `<p class="text-center py-8 text-[10px] font-black uppercase tracking-widest text-gray-300 italic">No skaters currently meet the recent PP bump criteria</p>`;
+
+            bumpSection.innerHTML = `
+                <div class="flex flex-col items-center mb-6 pb-4 border-b border-gray-50 gap-1.5 text-center">
+                    <h3 class="text-[10px] md:text-xs font-black tracking-[0.2em] text-[#001F3F] uppercase">Recent Power Play Bump</h3>
+                    <p class="text-[8px] md:text-[9px] font-black uppercase tracking-widest text-gray-400 max-w-md leading-relaxed">
+                        >50% TEAM PP IN LAST 2 GAMES VS. <50% IN PRIOR GAMES (LAST 2 WEEKS)<br>
+                        <span class="text-[#001F3F]">CLICK ANY SKATER TO VIEW GAME LOGS</span>
+                    </p>
+                </div>
+                ${bumpRowsHtml}`;
+
+            container.appendChild(bumpSection);
         }
         
         function renderDataHeader(container) {
@@ -1614,6 +1879,14 @@
                                 <div class="font-black text-sm uppercase tracking-wide">G / GP</div>
                                 <div class="text-[10px] md:text-xs font-bold text-[#001F3F]/85 mt-1">Goals per game <span class="italic text-[#001F3F]/65">(excludes empty net goals)</span>.</div>
                             </div>
+                            <div class="bg-[#FFEE00] p-4 rounded-2xl shadow-sm text-[#001F3F]">
+                                <div class="font-black text-sm uppercase tracking-wide">Goal Dependencies</div>
+                                <div class="text-[10px] md:text-xs font-bold text-[#001F3F]/85 mt-1">Teammates who assisted on the highest percentage of the skater's goals <span class="italic text-[#001F3F]/65">(includes empty nets)</span>.</div>
+                            </div>
+                            <div class="bg-[#FFEE00] p-4 rounded-2xl shadow-sm text-[#001F3F]">
+                                <div class="font-black text-sm uppercase tracking-wide">xG Dependencies</div>
+                                <div class="text-[10px] md:text-xs font-bold text-[#001F3F]/85 mt-1">Teammates on the ice for the highest percentage of the skater's own xG.</div>
+                            </div>
 
                             <!-- Purple Category (OI xG, OI DSA, A) -->
                             <div class="bg-[#9D00FF] p-4 rounded-2xl shadow-sm text-white">
@@ -1635,6 +1908,14 @@
                             <div class="bg-[#9D00FF] p-4 rounded-2xl shadow-sm text-white">
                                 <div class="font-black text-sm uppercase tracking-wide">A / GP</div>
                                 <div class="text-[10px] md:text-xs font-bold text-white/90 mt-1">Assists per game <span class="italic text-white/70">(excludes empty nets)</span>.</div>
+                            </div>
+                            <div class="bg-[#9D00FF] p-4 rounded-2xl shadow-sm text-white">
+                                <div class="font-black text-sm uppercase tracking-wide">Assist Dependencies</div>
+                                <div class="text-[10px] md:text-xs font-bold text-white/90 mt-1">Teammates who scored the highest percentage of the goals the skater assisted on <span class="italic text-white/70">(includes empty nets)</span>.</div>
+                            </div>
+                            <div class="bg-[#9D00FF] p-4 rounded-2xl shadow-sm text-white">
+                                <div class="font-black text-sm uppercase tracking-wide">On-Ice xG Dependencies</div>
+                                <div class="text-[10px] md:text-xs font-bold text-white/90 mt-1">Teammates who generated the highest percentage of the skater's on-ice xG <span class="italic text-white/70">(excludes the skater's own xG)</span>.</div>
                             </div>
 
                             <!-- Dark Blue Category (GP, TOI, PP %) -->
@@ -1714,6 +1995,11 @@
         function selectBPSkater(name, id) {
             currentBPSkater = name;
             currentBPSkaterId = id;
+            renderContent();
+        }
+        
+        function setBPDepsMode(mode) {
+            bpDepsMode = mode;
             renderContent();
         }
 
@@ -1878,6 +2164,98 @@
             const fs_max_oi_xg_hour = getMaxRank(fullSeasonData, 'oi_xg_hour_rank', skaterInfo.pos);
             const fs_max_oi_dsa_hour = getMaxRank(fullSeasonData, 'oi_dsa_hour_rank', skaterInfo.pos);
 
+            // Goal, Assist & xG Dependencies
+            const isSeasonDeps = bpDepsMode === 'season';
+            const goalDeps = (isSeasonDeps ? goalDepsSeasonMap : goalDeps2wMap)[currentBPSkaterId] || [];
+            const assistDeps = (isSeasonDeps ? assistDepsSeasonMap : assistDeps2wMap)[currentBPSkaterId] || [];
+            const xgDeps = (isSeasonDeps ? xgDepsSeasonMap : xgDeps2wMap)[currentBPSkaterId] || [];
+            const oiXgDeps = (isSeasonDeps ? oiXgDepsSeasonMap : oiXgDeps2wMap)[currentBPSkaterId] || [];
+
+            const buildDepList = (items, barColor, emptyMsg, isXg = false) => {
+                if (!items.length) {
+                    return `<p class="text-[10px] font-black uppercase tracking-widest text-gray-300 text-center py-6 italic">${emptyMsg}</p>`;
+                }
+                return items.map(d => {
+                    const pMug = d.partnerId ? `https://assets.nhle.com/mugs/nhl/latest/${d.partnerId}.png` : '';
+                    const widthPct = Math.max(4, Math.min(100, d.pct));
+                    const ratioText = isXg
+                        ? `${d.val.toFixed(2)}/${d.total.toFixed(2)}`
+                        : `${d.count}/${d.total}`;
+                    const tooltipText = isXg
+                        ? `${d.val.toFixed(2)} of ${d.total.toFixed(2)} xG`
+                        : `${d.primary} primary of ${d.count}`;
+                    return `
+                        <div class="mb-3 last:mb-0" title="${tooltipText}">
+                            <div class="flex items-center justify-between gap-2 mb-1">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <div class="w-6 h-6 rounded-full bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-end justify-center">
+                                        ${pMug ? `<img src="${pMug}" class="w-full h-full object-cover scale-[1.15] translate-y-0.5" onerror="this.style.display='none'">` : ''}
+                                    </div>
+                                    <span class="text-xs font-black text-[#001F3F] truncate">${d.partner}</span>
+                                </div>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <span class="text-[10px] font-bold text-gray-400">${ratioText}</span>
+                                    <span class="text-xs font-black text-[#001F3F] w-11 text-right">${d.pct.toFixed(0)}%</span>
+                                </div>
+                            </div>
+                            <div class="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+                                <div class="h-full rounded-full transition-all duration-500" style="width: ${widthPct}%; background-color: ${barColor};"></div>
+                            </div>
+                        </div>`;
+                }).join('');
+            };
+
+            const hasAnyDepsData =
+                Object.keys(goalDepsSeasonMap).length > 0 ||
+                Object.keys(assistDepsSeasonMap).length > 0 ||
+                Object.keys(xgDepsSeasonMap).length > 0 ||
+                Object.keys(oiXgDepsSeasonMap).length > 0;
+
+            const dependenciesHtml = hasAnyDepsData ? `
+                <div class="mt-8 pt-8 border-t border-gray-50">
+                    <div class="flex flex-col items-center gap-3 mb-6">
+                        <h3 class="text-[10px] md:text-xs font-black tracking-[0.2em] text-[#001F3F] uppercase">Dependencies</h3>
+                        <p class="text-[8px] text-center md:text-[9px] font-black uppercase tracking-widest text-gray-400 max-w-md leading-relaxed">
+                            Goal and assist dependencies include empty nets<br>
+                            xG and on-ice xG dependencies exclude empty nets
+                        </p>
+                        <div class="mt-1 bg-white p-0.5 rounded-full border border-gray-200 shadow-sm inline-flex">
+                            <button onclick="setBPDepsMode('season')" class="px-5 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest transition-all ${isSeasonDeps ? 'bg-[#001F3F] text-white shadow-md' : 'text-gray-400 hover:text-[#001F3F]'}">Full Season</button>
+                            <button onclick="setBPDepsMode('2w')" class="px-5 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest transition-all ${!isSeasonDeps ? 'bg-[#001F3F] text-white shadow-md' : 'text-gray-400 hover:text-[#001F3F]'}">Last 2 Weeks</button>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
+                            <div class="flex items-center justify-between border-b border-gray-200 pb-2 mb-4">
+                                <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">Goal Dependencies</span>
+                                <span class="text-[8px] font-black tracking-widest text-gray-400 uppercase">% of Goals Assisted By</span>
+                            </div>
+                            ${buildDepList(goalDeps, '#FFEE00', 'No assisted goals in this period', false)}
+                        </div>
+                        <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
+                            <div class="flex items-center justify-between border-b border-gray-200 pb-2 mb-4">
+                                <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">Assist Dependencies</span>
+                                <span class="text-[8px] font-black tracking-widest text-gray-400 uppercase">% of Assists on Goals By</span>
+                            </div>
+                            ${buildDepList(assistDeps, '#9D00FF', 'No assists in this period', false)}
+                        </div>
+                        <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
+                            <div class="flex items-center justify-between border-b border-gray-200 pb-2 mb-4">
+                                <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">xG Dependencies</span>
+                                <span class="text-[8px] font-black tracking-widest text-gray-400 uppercase">% of Skater's xG With</span>
+                            </div>
+                            ${buildDepList(xgDeps, '#FFEE00', 'No shot xG in this period', true)}
+                        </div>
+                        <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
+                            <div class="flex items-center justify-between border-b border-gray-200 pb-2 mb-4">
+                                <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">On-Ice xG Dependencies</span>
+                                <span class="text-[8px] font-black tracking-widest text-gray-400 uppercase">% of On-Ice xG By</span>
+                            </div>
+                            ${buildDepList(oiXgDeps, '#9D00FF', 'No on-ice xG in this period', true)}
+                        </div>
+                    </div>
+                </div>` : '';
+                
             // Game Logs
             let gameLogsHtml = '';
             const skaterLogs = gameLogsData.filter(log => log.key === currentBPSkaterId).sort((a,b) => new Date(b.date) - new Date(a.date));
@@ -1991,6 +2369,9 @@
                     </div>
                 </div>
 
+                <!-- Dependencies -->
+                ${dependenciesHtml}
+                
                 <!-- Conditional Game Logs -->
                 ${gameLogsHtml}
             `;
