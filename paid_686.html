@@ -502,7 +502,8 @@
                             pp: parseFloat(log[getK(['pp_toi', 'pp'], 8)]) || 0,
                             sh: parseFloat(log[getK(['sh_toi', 'sh'], 9)]) || 0,
                             ot: parseFloat(log[getK(['ot_toi', 'ot'], 10)]) || 0,
-                            total: parseFloat(log[getK(['toi', 'ev_pp_toi', 'total'], 11)]) || 0
+                            total: parseFloat(log[getK(['toi', 'ev_pp_toi', 'total'], 11)]) || 0,
+                            toi5v5: parseFloat(log.toi_5v5 ?? log.toi5v5) || 0
                         };
                     });
                 }
@@ -1058,22 +1059,6 @@
                     Swipe for all stats
                 </div>`;
             container.appendChild(section);
-        }
-        
-        function addCompareSkater(statsId) {
-            // Only add if not already in the list
-            if (!selectedCompareSkaters.includes(statsId)) {
-                selectedCompareSkaters.push(statsId);
-            }
-            renderContent();
-            // Optional: Close dropdown after adding
-            const d = document.getElementById('compare-add-dropdown');
-            if (d) d.classList.add('hidden');
-        }
-
-        function removeCompareSkater(statsId) {
-            selectedCompareSkaters = selectedCompareSkaters.filter(id => id !== statsId);
-            renderContent();
         }
         
         function updateCompareNavBadge() {
@@ -1647,6 +1632,169 @@
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
         
+        let deploymentZoomState = null;
+        let activeDeploymentZoomIdx = null;
+
+        function formatTOIDelta(diffMins) {
+            const totalSecs = Math.round(diffMins * 60);
+            if (totalSecs === 0) return '0:00';
+            const sign = totalSecs > 0 ? '+' : '-';
+            const absSecs = Math.abs(totalSecs);
+            const m = Math.floor(absSecs / 60);
+            const s = absSecs % 60;
+            return `${sign}${m}:${s.toString().padStart(2, '0')}`;
+        }
+
+        function toggleDeploymentZoom(idx) {
+            if (!deploymentZoomState || !deploymentZoomState.games[idx]) return;
+            activeDeploymentZoomIdx = (activeDeploymentZoomIdx === idx) ? null : idx;
+
+            // Update active column highlight in place (no page flicker)
+            deploymentZoomState.games.forEach((_, i) => {
+                const hl = document.getElementById(`dep-col-hl-${i}`);
+                if (hl) hl.setAttribute('fill-opacity', i === activeDeploymentZoomIdx ? '0.08' : '0');
+            });
+
+            const zoomContainer = document.getElementById('dep-zoom-container');
+            if (!zoomContainer) return;
+
+            if (activeDeploymentZoomIdx === null) {
+                zoomContainer.innerHTML = '';
+                return;
+            }
+
+            const g = deploymentZoomState.games[activeDeploymentZoomIdx];
+            const totalGames = deploymentZoomState.games.length;
+            const prevDisabled = activeDeploymentZoomIdx <= 0;
+            const nextDisabled = activeDeploymentZoomIdx >= totalGames - 1;
+
+            const vals = g.points.map(p => p.val);
+            const rawMin = Math.min(...vals);
+            const rawMax = Math.max(...vals);
+            const rawSpan = rawMax - rawMin;
+            const zStep = rawSpan <= 4 ? 0.5 : (rawSpan <= 9 ? 1 : 2);
+            let zMin = Math.max(0, Math.floor(rawMin / zStep) * zStep);
+            let zMax = Math.ceil(rawMax / zStep) * zStep;
+            if (zMax - zMin < zStep * 2) {
+                zMax = zMin + zStep * 2;
+            }
+
+            // Scale height dynamically so 12 forwards (or 6+ defenders) always fit comfortably
+            const zMinGap = 22;
+            const zPadLeft = 56, zPadRight = 18, zPadTop = 20, zPadBottom = 20;
+            const zSvgW = 560;
+            const zGraphH = Math.max(210, g.points.length * zMinGap + 20);
+            const zSvgH = zGraphH + zPadTop + zPadBottom;
+            const toZY = (v) => zPadTop + zGraphH - ((v - zMin) / (zMax - zMin)) * zGraphH;
+
+            let zGridHtml = '';
+            const tickCount = Math.round((zMax - zMin) / zStep);
+            for (let k = 0; k <= tickCount; k++) {
+                const t = +(zMin + k * zStep).toFixed(2);
+                const ty = toZY(t);
+                const isBase = k === 0;
+                zGridHtml += `<line x1="${zPadLeft}" y1="${ty}" x2="${zSvgW - zPadRight}" y2="${ty}" stroke="${isBase ? '#e2e8f0' : '#f1f5f9'}" stroke-width="${isBase ? 1.5 : 1}" />`;
+                zGridHtml += `<text x="${zPadLeft - 10}" y="${ty + 3.5}" fill="#94a3b8" font-size="10" font-weight="900" text-anchor="end">${decimalToMMSS(t)}</text>`;
+            }
+
+            const dotTrackX = 88;
+            const zPoints = g.points
+                .map(p => ({ ...p, zy: toZY(p.val), zLabelY: toZY(p.val), dotX: dotTrackX }))
+                .sort((a, b) => a.zy - b.zy || (b.isSelected ? 1 : 0) - (a.isSelected ? 1 : 0));
+
+            // Fan overlapping dots horizontally so tight linemate clusters stay distinct
+            const dotOffsets = [0, -5, 5, -10, 10];
+            zPoints.forEach((p, idx) => {
+                if (!p.isSelected) {
+                    const overlapping = zPoints.slice(0, idx).filter(o => Math.abs(o.zy - p.zy) < 8);
+                    if (overlapping.length > 0) {
+                        const usedX = new Set(overlapping.map(o => o.dotX));
+                        const openOffset = dotOffsets.find(off => !usedX.has(dotTrackX + off));
+                        p.dotX = dotTrackX + (openOffset ?? ((idx % 2 === 0 ? -1 : 1) * 5));
+                    }
+                }
+            });
+
+            // Relax label positions vertically while keeping dots at exact 5v5 TOI
+            const zMinY = zPadTop + 8;
+            const zMaxY = zPadTop + zGraphH - 8;
+            for (let iter = 0; iter < 30; iter++) {
+                let moved = false;
+                for (let j = 1; j < zPoints.length; j++) {
+                    const diff = zPoints[j].zLabelY - zPoints[j - 1].zLabelY;
+                    if (diff < zMinGap) {
+                        const push = (zMinGap - diff) / 2;
+                        zPoints[j - 1].zLabelY -= push;
+                        zPoints[j].zLabelY += push;
+                        moved = true;
+                    }
+                }
+                zPoints.forEach(p => { p.zLabelY = Math.max(zMinY, Math.min(zMaxY, p.zLabelY)); });
+                if (!moved) break;
+            }
+            for (let j = 1; j < zPoints.length; j++) {
+                if (zPoints[j].zLabelY - zPoints[j - 1].zLabelY < zMinGap) {
+                    zPoints[j].zLabelY = zPoints[j - 1].zLabelY + zMinGap;
+                }
+            }
+            if (zPoints.length > 0 && zPoints[zPoints.length - 1].zLabelY > zMaxY) {
+                const overflow = zPoints[zPoints.length - 1].zLabelY - zMaxY;
+                zPoints.forEach(p => { p.zLabelY -= overflow; });
+            }
+
+            const selectedPt = zPoints.find(p => p.isSelected);
+            const selectedVal = selectedPt ? selectedPt.val : null;
+
+            const orderedZ = [
+                ...zPoints.filter(p => !p.isSelected),
+                ...zPoints.filter(p => p.isSelected)
+            ];
+
+            let zRowsHtml = `<line x1="${dotTrackX}" y1="${zPadTop}" x2="${dotTrackX}" y2="${zPadTop + zGraphH}" stroke="#e2e8f0" stroke-width="1.5" stroke-dasharray="3,3" />`;
+
+            orderedZ.forEach(p => {
+                const toiStr = decimalToMMSS(p.val);
+                const deltaStr = (selectedVal !== null && !p.isSelected) ? formatTOIDelta(p.val - selectedVal) : '';
+
+                zRowsHtml += `<line x1="${p.dotX}" y1="${p.zy}" x2="118" y2="${p.zLabelY}" stroke="${p.isSelected ? '#9D00FF' : '#cbd5e1'}" stroke-opacity="${p.isSelected ? '0.6' : '0.85'}" stroke-width="1.2" />`;
+
+                if (p.isSelected) {
+                    zRowsHtml += `<circle cx="${p.dotX}" cy="${p.zy}" r="6.5" fill="#9D00FF" stroke="#ffffff" stroke-width="2" />`;
+                    zRowsHtml += `<text x="126" y="${p.zLabelY + 4}" fill="#9D00FF" font-size="13" font-weight="900" text-anchor="start">${p.name}</text>`;
+                    zRowsHtml += `<text x="468" y="${p.zLabelY + 4}" fill="#9D00FF" font-size="13" font-weight="900" text-anchor="end">${toiStr}</text>`;
+                } else {
+                    zRowsHtml += `<circle cx="${p.dotX}" cy="${p.zy}" r="4.5" fill="#64748b" stroke="#ffffff" stroke-width="1.5" />`;
+                    zRowsHtml += `<text x="126" y="${p.zLabelY + 4}" fill="#001F3F" font-size="12" font-weight="700" text-anchor="start">${p.name}</text>`;
+                    zRowsHtml += `<text x="468" y="${p.zLabelY + 4}" fill="#334155" font-size="12" font-weight="900" text-anchor="end">${toiStr}</text>`;
+                    zRowsHtml += `<text x="536" y="${p.zLabelY + 4}" fill="#94a3b8" font-size="11" font-weight="900" text-anchor="end">${deltaStr}</text>`;
+                }
+            });
+
+            const teamLogo = logoMap[g.team];
+            const oppLogo = logoMap[g.opp];
+
+            zoomContainer.innerHTML = `
+                <div class="mt-6 bg-gray-50/70 border border-gray-200 rounded-3xl p-4 md:p-6 max-w-2xl mx-auto animate-fade-in">
+                    <div class="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-gray-200/80">
+                        <div class="flex items-center gap-1.5 md:gap-2">
+                            ${teamLogo ? `<img src="${teamLogo}" class="w-10 h-10 md:w-12 md:h-12 object-contain">` : ''}
+                            <span class="text-[9px] font-black text-gray-300 uppercase">vs</span>
+                            ${oppLogo ? `<img src="${oppLogo}" class="w-10 h-10 md:w-12 md:h-12 object-contain">` : `<span class="text-xs font-black text-[#001F3F]">${g.opp}</span>`}
+                            <span class="ml-1 text-xs md:text-sm font-black uppercase tracking-widest text-[#001F3F]">${g.dateStr}</span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" onclick="toggleDeploymentZoom(${activeDeploymentZoomIdx - 1})" ${prevDisabled ? 'disabled' : ''} class="w-7 h-7 rounded-full flex items-center justify-center bg-white border border-gray-200 text-[#001F3F] text-xs font-black transition-all ${prevDisabled ? 'opacity-30 cursor-not-allowed' : 'hover:bg-[#001F3F] hover:text-white'}">‹</button>
+                            <button type="button" onclick="toggleDeploymentZoom(${activeDeploymentZoomIdx + 1})" ${nextDisabled ? 'disabled' : ''} class="w-7 h-7 rounded-full flex items-center justify-center bg-white border border-gray-200 text-[#001F3F] text-xs font-black transition-all ${nextDisabled ? 'opacity-30 cursor-not-allowed' : 'hover:bg-[#001F3F] hover:text-white'}">›</button>
+                            <button type="button" onclick="toggleDeploymentZoom(${activeDeploymentZoomIdx})" title="Close zoomed view" class="ml-1 w-7 h-7 rounded-full flex items-center justify-center bg-white border border-gray-200 text-gray-400 hover:bg-[#001F3F] hover:text-white transition-all text-xs font-black">✕</button>
+                        </div>
+                    </div>
+                    <svg viewBox="0 0 ${zSvgW} ${zSvgH}" class="w-full h-auto overflow-visible font-sans">
+                        ${zGridHtml}
+                        ${zRowsHtml}
+                    </svg>
+                </div>`;
+        }
+        
         function renderGameLogsPage(container) {
             if (!dataFetchStatus.gameLogs) {
                 container.innerHTML = `<div class="py-32 text-center text-[10px] font-black uppercase tracking-[0.3em] text-gray-400 animate-pulse">Syncing Game Logs...</div>`;
@@ -1678,12 +1826,11 @@
             let chartHtml = '';
             const chartLogs = [...skaterLogs].reverse(); // Read left to right (oldest to newest)
             if (chartLogs.length > 0) {
-                // Increased dimensions to fit the vertical labels and larger logos
                 const svgW = 800, svgH = 280, padX = 75, padY = 30, padBottom = 90;
                 const graphW = svgW - (padX * 2), graphH = svgH - padY - padBottom;
                 
                 const maxEvRaw = Math.max(...chartLogs.map(l => l.ev), 0.1);
-                const maxEv = Math.ceil(maxEvRaw / 5) * 5; // Round up to nearest 5 minutes
+                const maxEv = Math.ceil(maxEvRaw / 5) * 5;
                 
                 let evPoints = '', ppPoints = '', elementsHtml = '';
                 
@@ -1697,44 +1844,35 @@
                     const ppY = padY + graphH - ((ppPerc / 100) * graphH);
                     ppPoints += `${cx},${ppY} `;
                     
-                    // Date
                     const dateStr = log.date.split('-').slice(1).join('/');
                     elementsHtml += `<text x="${cx}" y="${padY + graphH + 16}" fill="#94a3b8" font-size="9" font-weight="900" text-anchor="middle">${dateStr}</text>`;
                     
-                    // Opponent Logo (Size Increased to match bar chart)
                     const oppLogo = logoMap[log.opp.toUpperCase()];
                     if(oppLogo) elementsHtml += `<image href="${oppLogo}" x="${cx - 24}" y="${padY + graphH + 24}" width="48" height="48" />`;
                     
-                    // Points overlay
                     elementsHtml += `<circle cx="${cx}" cy="${evY}" r="4" fill="#334155" stroke="#ffffff" stroke-width="1.5" />`;
                     elementsHtml += `<circle cx="${cx}" cy="${ppY}" r="4" fill="#FFEE00" stroke="#334155" stroke-width="1.5" />`;
 
-                    // Data Labels text
                     const evStr = decimalToMMSS(log.ev);
                     const ppStr = ppPerc + '%';
 
-                    // Smart Label Placement to prevent overlap
                     let evLabelY, ppLabelY;
                     if (Math.abs(evY - ppY) < 22) {
-                        // Points are colliding: Push the higher one up, and the lower one down
                         if (evY <= ppY) {
-                            evLabelY = evY - 10; // EV is physically higher on screen
+                            evLabelY = evY - 10;
                             ppLabelY = ppY + 16;
                         } else {
                             evLabelY = evY + 16;
-                            ppLabelY = ppY - 10; // PP is physically higher on screen
+                            ppLabelY = ppY - 10;
                         }
                     } else {
-                        // Plenty of space: Put labels above the points by default
                         evLabelY = evY - 10;
                         ppLabelY = ppY - 10;
                     }
 
-                    // Failsafe: if a label gets pushed off the top of the chart, flip it down
                     if (evLabelY < padY - 10) evLabelY = evY + 16;
                     if (ppLabelY < padY - 10) ppLabelY = ppY + 16;
 
-                    // Plot labels with a white text-shadow stroke so they remain readable if a line passes behind them
                     elementsHtml += `<text x="${cx}" y="${evLabelY}" fill="#334155" font-size="10" font-weight="900" text-anchor="middle" style="text-shadow: 1px 1px 0 #fff, -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff;">${evStr}</text>`;
                     elementsHtml += `<text x="${cx}" y="${ppLabelY}" fill="#ca8a04" font-size="10" font-weight="900" text-anchor="middle" style="text-shadow: 1px 1px 0 #fff, -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff;">${ppStr}</text>`;
                 });
@@ -1746,26 +1884,240 @@
                     </div>
                     <div class="relative w-full max-w-3xl mx-auto">
                         <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full h-auto overflow-visible font-sans">
-                            <!-- Grid Lines -->
                             <line x1="${padX}" y1="${padY}" x2="${svgW - padX}" y2="${padY}" stroke="#f1f5f9" stroke-width="1" />
                             <line x1="${padX}" y1="${padY + graphH}" x2="${svgW - padX}" y2="${padY + graphH}" stroke="#e2e8f0" stroke-width="2" />
-                            
-                            <!-- Y-Axis Legend Titles (Rotated Vertically) -->
                             <text x="16" y="${padY + graphH/2}" transform="rotate(-90, 16, ${padY + graphH/2})" fill="#334155" font-size="11" font-weight="900" text-anchor="middle" letter-spacing="2">EV TOI</text>
                             <text x="${svgW - 16}" y="${padY + graphH/2}" transform="rotate(90, ${svgW - 16}, ${padY + graphH/2})" fill="#ca8a04" font-size="11" font-weight="900" text-anchor="middle" letter-spacing="2">POWER PLAY %</text>
-                            
-                            <!-- Trend Lines -->
                             ${chartLogs.length > 1 ? `<polyline points="${evPoints}" fill="none" stroke="#334155" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />` : ''}
                             ${chartLogs.length > 1 ? `<polyline points="${ppPoints}" fill="none" stroke="#FFEE00" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />` : ''}
-                            
-                            <!-- Datapoints, Dates & Logos -->
                             ${elementsHtml}
                         </svg>
                     </div>
                 </div>`;
             }
+            
+            // Generate 5v5 Deployment Chart (Per-Game Closest 5v5 TOI Peers; Full Position Group on Zoom)
+            deploymentZoomState = null;
+            activeDeploymentZoomIdx = null;
+            let deploymentHtml = '';
+            const has5v5Data = chartLogs.some(l => l.toi5v5 > 0);
+            if (chartLogs.length > 0 && has5v5Data) {
+                const isDefPos = (pos) => ['D', 'DEF'].includes((pos || '').toUpperCase());
+                const selectedIsDef = isDefPos(chartLogs[0].pos);
+                const peerCount = selectedIsDef ? 3 : 5;
 
-            section.innerHTML = legend + xAxisTitle + `<div>${rows}</div>` + chartHtml;
+                // Group all same-position teammates by (date, team)
+                const samePosByGame = {};
+                gameLogsData.forEach(l => {
+                    if (!l.key || l.key === currentSkaterId || l.toi5v5 <= 0) return;
+                    if (isDefPos(l.pos) !== selectedIsDef) return;
+                    const gameKey = `${l.date}_${(l.team || '').toUpperCase()}`;
+                    if (!samePosByGame[gameKey]) samePosByGame[gameKey] = [];
+                    samePosByGame[gameKey].push({
+                        key: l.key,
+                        name: l.skater,
+                        val: l.toi5v5
+                    });
+                });
+
+                // For each game, pick the closest same-position teammates by absolute 5v5 TOI distance
+                const allPlottedVals = [];
+                const perGameData = chartLogs.map(log => {
+                    const teamCode = (log.team || '').toUpperCase();
+                    const oppCode = (log.opp || '').toUpperCase();
+                    const gameKey = `${log.date}_${teamCode}`;
+                    let peers = [];
+                    const allCandidates = samePosByGame[gameKey] || [];
+
+                    if (log.toi5v5 > 0) {
+                        allPlottedVals.push(log.toi5v5);
+                        peers = allCandidates
+                            .map(c => ({ ...c, absDiff: Math.abs(c.val - log.toi5v5) }))
+                            .sort((a, b) => a.absDiff - b.absDiff || b.val - a.val)
+                            .slice(0, peerCount);
+                        peers.forEach(p => allPlottedVals.push(p.val));
+                    }
+
+                    return { log, teamCode, oppCode, peers, allCandidates };
+                });
+
+                // Compute tight Y-axis bounds across all plotted points
+                const minVal = Math.min(...allPlottedVals);
+                const maxVal = Math.max(...allPlottedVals);
+                const yMin = Math.max(0, Math.floor((minVal - 1) / 2) * 2);
+                let yMax = Math.ceil((maxVal + 1) / 2) * 2;
+                if (yMax - yMin < 6) yMax = yMin + 6;
+                const rawSpan = yMax - yMin;
+                const yStep = rawSpan <= 10 ? 2 : (rawSpan <= 16 ? 3 : 4);
+                yMax = yMin + Math.ceil((yMax - yMin) / yStep) * yStep;
+
+                const svgW = 800, svgH = 340, padLeft = 68, padRight = 88, padTop = 28, padBottom = 90;
+                const graphW = svgW - padLeft - padRight;
+                const graphH = svgH - padTop - padBottom;
+                const colSpacing = chartLogs.length > 1 ? graphW / (chartLogs.length - 1) : 200;
+                const maxChars = Math.max(8, Math.floor((colSpacing - 16) / 5.6));
+                const hitLeftPad = Math.min(24, colSpacing * 0.35);
+                const hitW = chartLogs.length > 1 ? colSpacing : 140;
+
+                const getShortLastName = (fullName) => {
+                    const parts = (fullName || '').trim().split(/\s+/);
+                    const ln = parts.length > 1 ? parts.slice(1).join(' ') : (parts[0] || '');
+                    return ln.length > maxChars ? ln.slice(0, maxChars - 1) + '.' : ln;
+                };
+
+                const toY = (val) => padTop + graphH - ((val - yMin) / (yMax - yMin)) * graphH;
+
+                let gridHtml = '';
+                for (let t = yMin; t <= yMax; t += yStep) {
+                    const ty = toY(t);
+                    const isBase = t === yMin;
+                    gridHtml += `<line x1="${padLeft - 6}" y1="${ty}" x2="${svgW - padRight + 10}" y2="${ty}" stroke="${isBase ? '#e2e8f0' : '#f1f5f9'}" stroke-width="${isBase ? 2 : 1}" />`;
+                    gridHtml += `<text x="${padLeft - 12}" y="${ty + 3.5}" fill="#94a3b8" font-size="9" font-weight="900" text-anchor="end">${t}:00</text>`;
+                }
+
+                let depElementsHtml = '';
+                const minGap = 13;
+                const minLabelY = padTop + 5;
+                const maxLabelY = padTop + graphH - 5;
+                const zoomGames = [];
+
+                perGameData.forEach(({ log, teamCode, oppCode, peers, allCandidates }, i) => {
+                    const cx = chartLogs.length > 1 ? padLeft + (i * (graphW / (chartLogs.length - 1))) : padLeft + graphW / 2;
+                    const dateStr = log.date.split('-').slice(1).join('/');
+                    const oppLogo = logoMap[oppCode];
+
+                    // Zoomed detail panel gets ALL same-position teammates from this game
+                    const zoomPoints = [];
+                    if (log.toi5v5 > 0) {
+                        zoomPoints.push({ key: log.key, name: log.skater, val: log.toi5v5, isSelected: true });
+                    }
+                    allCandidates.forEach(c => {
+                        zoomPoints.push({ key: c.key, name: c.name, val: c.val, isSelected: false });
+                    });
+
+                    zoomGames.push({
+                        date: log.date,
+                        dateStr,
+                        team: teamCode,
+                        opp: oppCode,
+                        points: zoomPoints
+                    });
+
+                    // Main chart displays only the closest 5 forwards / 3 defenders for this game
+                    const gamePoints = [];
+                    if (log.toi5v5 > 0) {
+                        gamePoints.push({
+                            key: log.key,
+                            name: log.skater,
+                            label: getShortLastName(log.skater),
+                            val: log.toi5v5,
+                            y: toY(log.toi5v5),
+                            labelY: toY(log.toi5v5),
+                            isSelected: true
+                        });
+                    }
+                    peers.forEach(p => {
+                        gamePoints.push({
+                            key: p.key,
+                            name: p.name,
+                            label: getShortLastName(p.name),
+                            val: p.val,
+                            y: toY(p.val),
+                            labelY: toY(p.val),
+                            isSelected: false
+                        });
+                    });
+
+                    gamePoints.sort((a, b) => a.y - b.y || (b.isSelected ? 1 : 0) - (a.isSelected ? 1 : 0));
+
+                    gamePoints.forEach((p, idx) => {
+                        p.dotX = cx;
+                        if (!p.isSelected) {
+                            const crowded = gamePoints.slice(0, idx).some(o => Math.abs(o.y - p.y) < 5 && o.dotX === cx);
+                            if (crowded) p.dotX = cx + (idx % 2 === 0 ? -3 : 3);
+                        }
+                    });
+
+                    for (let iter = 0; iter < 20; iter++) {
+                        let moved = false;
+                        for (let j = 1; j < gamePoints.length; j++) {
+                            const diff = gamePoints[j].labelY - gamePoints[j - 1].labelY;
+                            if (diff < minGap) {
+                                const push = (minGap - diff) / 2;
+                                gamePoints[j - 1].labelY -= push;
+                                gamePoints[j].labelY += push;
+                                moved = true;
+                            }
+                        }
+                        gamePoints.forEach(p => { p.labelY = Math.max(minLabelY, Math.min(maxLabelY, p.labelY)); });
+                        if (!moved) break;
+                    }
+                    for (let j = 1; j < gamePoints.length; j++) {
+                        if (gamePoints[j].labelY - gamePoints[j - 1].labelY < minGap) {
+                            gamePoints[j].labelY = gamePoints[j - 1].labelY + minGap;
+                        }
+                    }
+                    if (gamePoints.length > 0 && gamePoints[gamePoints.length - 1].labelY > maxLabelY) {
+                        const overflow = gamePoints[gamePoints.length - 1].labelY - maxLabelY;
+                        gamePoints.forEach(p => { p.labelY -= overflow; });
+                    }
+
+                    const orderedForDraw = [
+                        ...gamePoints.filter(p => !p.isSelected),
+                        ...gamePoints.filter(p => p.isSelected)
+                    ];
+
+                    const colX = cx - hitLeftPad;
+                    const hlW = Math.max(52, hitW - 4);
+
+                    let colInner = `
+                        <rect x="${colX}" y="${padTop - 6}" width="${hitW}" height="${graphH + 84}" fill="transparent" />
+                        <rect id="dep-col-hl-${i}" x="${colX}" y="${padTop - 6}" width="${hlW}" height="${graphH + 80}" rx="12" fill="#9D00FF" fill-opacity="0" class="transition-all" />
+                        <line x1="${cx}" y1="${padTop}" x2="${cx}" y2="${padTop + graphH}" stroke="#f1f5f9" stroke-width="1" stroke-dasharray="3,3" />
+                        <text x="${cx}" y="${padTop + graphH + 16}" fill="#94a3b8" font-size="9" font-weight="900" text-anchor="middle">${dateStr}</text>
+                        ${oppLogo ? `<image href="${oppLogo}" x="${cx - 24}" y="${padTop + graphH + 24}" width="48" height="48" />` : ''}`;
+
+                    orderedForDraw.forEach(p => {
+                        const toiStr = decimalToMMSS(p.val);
+
+                        if (Math.abs(p.labelY - p.y) > 3) {
+                            colInner += `<line x1="${p.dotX}" y1="${p.y}" x2="${cx + 8}" y2="${p.labelY}" stroke="${p.isSelected ? '#9D00FF' : '#cbd5e1'}" stroke-opacity="${p.isSelected ? '0.55' : '0.85'}" stroke-width="1" />`;
+                        }
+
+                        if (p.isSelected) {
+                            colInner += `<circle cx="${p.dotX}" cy="${p.y}" r="5.5" fill="#9D00FF" stroke="#ffffff" stroke-width="1.8"><title>${p.name}: ${toiStr} (click to zoom)</title></circle>`;
+                            colInner += `<text x="${cx + 10}" y="${p.labelY + 3.5}" fill="#9D00FF" font-size="10.5" font-weight="900" text-anchor="start" style="text-shadow: 1.5px 1.5px 0 #fff, -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff;"><title>${p.name}: ${toiStr} (click to zoom)</title>${p.label}</text>`;
+                        } else {
+                            colInner += `<circle cx="${p.dotX}" cy="${p.y}" r="3.5" fill="#64748b" stroke="#ffffff" stroke-width="1.2"><title>${p.name}: ${toiStr} (click to zoom)</title></circle>`;
+                            colInner += `<text x="${cx + 10}" y="${p.labelY + 3.5}" fill="#475569" font-size="9.5" font-weight="700" text-anchor="start" style="text-shadow: 1px 1px 0 #fff, -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff;"><title>${p.name}: ${toiStr} (click to zoom)</title>${p.label}</text>`;
+                        }
+                    });
+
+                    depElementsHtml += `<g class="cursor-pointer" onclick="toggleDeploymentZoom(${i})">${colInner}</g>`;
+                });
+
+                deploymentZoomState = { games: zoomGames };
+
+                deploymentHtml = `
+                <div class="mt-12 border-t border-gray-50 pt-8">
+                    <div class="flex flex-col items-center gap-1.5 mb-6 px-4 text-center">
+                        <h3 class="text-[10px] md:text-xs font-black tracking-[0.2em] text-[#001F3F] uppercase">5v5 DEPLOYMENT</h3>
+                        <p class="text-[8px] md:text-[9px] font-black uppercase tracking-widest text-[#001F3F]">
+                            CLICK ANY GAME FOR A DETAILED VIEW
+                        </p>
+                    </div>
+                    <div class="relative w-full max-w-3xl mx-auto">
+                        <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full h-auto overflow-visible font-sans">
+                            ${gridHtml}
+                            <text x="16" y="${padTop + graphH / 2}" transform="rotate(-90, 16, ${padTop + graphH / 2})" fill="#001F3F" font-size="11" font-weight="900" text-anchor="middle" letter-spacing="2">5v5 TOI</text>
+                            ${depElementsHtml}
+                        </svg>
+                    </div>
+                    <div id="dep-zoom-container"></div>
+                </div>`;
+            }
+
+            section.innerHTML = legend + xAxisTitle + `<div>${rows}</div>` + chartHtml + deploymentHtml;
             container.appendChild(section);
             
             // Separate container: Recent Power Play Bump
