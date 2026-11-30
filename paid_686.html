@@ -450,26 +450,51 @@
 
                 // 4. Process Core Stats Data
                 if (jsonData.stats && jsonData.stats.length > 0) {
-                    statsData = jsonData.stats.map(row => ({
-                        statsId: String(row.skater_id),
-                        skater: row.skater || '',
-                        pos: row.position || '',
-                        team: row.team || '',
-                        xg_gp: parseFloat(row.xg_gp) || 0,
-                        xg_gp_rank: parseInt(row.xg_gp_rank) || 0,
-                        gp: parseInt(row.games_played) || 0,
-                        goals_gp: parseFloat(row.goals_x_en_gp) || 0,
-                        goals_gp_rank: parseInt(row.goals_x_en_gp_rank) || 0,
-                        dsa_gp: parseFloat(row.dsa_gp) || 0,
-                        dsa_gp_rank: parseInt(row.dsa_gp_rank) || 0,
-                        oi_xg_gp: parseFloat(row.oi_xg_gp) || 0,
-                        oi_xg_gp_rank: parseInt(row.oi_xg_gp_rank) || 0,
-                        assists_gp: parseFloat(row.assists_x_en_gp) || 0,
-                        assists_gp_rank: parseInt(row.assists_x_en_gp_rank) || 0,
-                        oi_dsa_gp: parseFloat(row.oi_dsa_gp) || 0,
-                        oi_dsa_gp_rank: parseInt(row.oi_dsa_gp_rank) || 0,
-                        shots_gp: parseFloat(row.shots_gp) || 0
-                    }));
+                    statsData = jsonData.stats.map(row => {
+                        const xg_gp = parseFloat(row.xg_gp) || 0;
+                        const oi_xg_gp = parseFloat(row.oi_xg_gp) || 0;
+                        return {
+                            statsId: String(row.skater_id),
+                            skater: row.skater || '',
+                            pos: row.position || '',
+                            team: row.team || '',
+                            xg_gp: xg_gp,
+                            xg_gp_rank: parseInt(row.xg_gp_rank) || 0,
+                            gp: parseInt(row.games_played) || 0,
+                            goals_gp: parseFloat(row.goals_x_en_gp) || 0,
+                            goals_gp_rank: parseInt(row.goals_x_en_gp_rank) || 0,
+                            dsa_gp: parseFloat(row.dsa_gp) || 0,
+                            dsa_gp_rank: parseInt(row.dsa_gp_rank) || 0,
+                            oi_xg_gp: oi_xg_gp,
+                            oi_xg_gp_rank: parseInt(row.oi_xg_gp_rank) || 0,
+                            assists_gp: parseFloat(row.assists_x_en_gp) || 0,
+                            assists_gp_rank: parseInt(row.assists_x_en_gp_rank) || 0,
+                            oi_dsa_gp: parseFloat(row.oi_dsa_gp) || 0,
+                            oi_dsa_gp_rank: parseInt(row.oi_dsa_gp_rank) || 0,
+                            shots_gp: parseFloat(row.shots_gp) || 0,
+                            total_xg_gp: xg_gp + oi_xg_gp,
+                            total_xg_gp_rank: 0
+                        };
+                    });
+
+                    // Compute position-split ranks (F vs D) for Total xG/GP (matches dplyr::min_rank)
+                    const assignTotalXgRanks = (group) => {
+                        group.sort((a, b) => b.total_xg_gp - a.total_xg_gp);
+                        let prevVal = null;
+                        let prevRank = 0;
+                        group.forEach((item, idx) => {
+                            const rounded = Math.round(item.total_xg_gp * 1e6);
+                            if (prevVal !== null && rounded === prevVal) {
+                                item.total_xg_gp_rank = prevRank;
+                            } else {
+                                item.total_xg_gp_rank = idx + 1;
+                                prevRank = idx + 1;
+                                prevVal = rounded;
+                            }
+                        });
+                    };
+                    assignTotalXgRanks(statsData.filter(p => !['D', 'DEF'].includes((p.pos || '').toUpperCase())));
+                    assignTotalXgRanks(statsData.filter(p => ['D', 'DEF'].includes((p.pos || '').toUpperCase())));
 
                     const sDate = jsonData.stats[0].start_date;
                     const eDate = jsonData.stats[0].end_date;
@@ -520,12 +545,11 @@
                 skaterList.sort((a,b) => a.name.localeCompare(b.name));
 
                 // 6. Process Schedule Data 
-                // Maps JSON array of objects back into the 2D array the app expects
                 if (jsonData.schedule && jsonData.schedule.length > 0) {
                     scheduleData.headers = Object.keys(jsonData.schedule[0]);
                     scheduleData.rows = jsonData.schedule.map(row => scheduleData.headers.map(h => row[h] || ''));
                     scheduleStartIndex = 0;
-                    scheduleEndIndex = scheduleData.headers.length - 2; // -2 accounts for skipping the "Team" column
+                    scheduleEndIndex = scheduleData.headers.length - 2;
                 }
                 
                 dataFetchStatus.schedule = true;
@@ -539,10 +563,9 @@
                         const idx = kLower.indexOf(c);
                         if (idx !== -1) return obj[keys[idx]];
                     }
-                    return Object.values(obj)[0]; // Fallback to first column if missing
+                    return Object.values(obj)[0];
                 };
 
-                // 7. Process Full Season Data
                 // 7. Process Full Season Data
                 if (jsonData.full_season) {
                     fullSeasonData = jsonData.full_season.map(row => ({
@@ -666,8 +689,6 @@
                     currentSkater = leadersSorted[0].skater;
                     currentSkaterId = leadersSorted[0].statsId;
                 }
-
-                let selectedCompareSkaters = [];
 
                 // Render page and hide loading screen
                 switchPage('leaders');
@@ -855,6 +876,7 @@
                         <td class="text-center stat-val text-purple-600 col-stat" style="font-weight: 900; ${leadersSortCol === 'oi_xg_gp' ? 'background-color: #f8fafc; border-radius: 8px;' : ''}">${formatStat(p.oi_xg_gp, p.oi_xg_gp_rank)}</td>
                         <td class="text-center stat-val text-purple-400 opacity-60 col-stat" style="font-weight: 900; ${leadersSortCol === 'oi_dsa_gp' ? 'background-color: #f8fafc; border-radius: 8px; opacity: 1;' : ''}">${formatStat(p.oi_dsa_gp, p.oi_dsa_gp_rank)}</td>
                         <td class="text-center stat-val opacity-60 col-stat" style="font-weight: 900; ${leadersSortCol === 'assists_gp' ? 'background-color: #f8fafc; border-radius: 8px; opacity: 1; color: #9D00FF;' : ''}">${formatStat(p.assists_gp, p.assists_gp_rank)}</td>
+                        <td class="text-center stat-val text-[#001F3F] col-stat" style="font-weight: 900; ${leadersSortCol === 'total_xg_gp' ? 'background-color: #ecfeff; border-radius: 8px;' : ''}">${formatStat(p.total_xg_gp, p.total_xg_gp_rank)}</td>
                     </tr>
                 `;
             }).join('');
@@ -881,7 +903,7 @@
                     </p>
                 </div>
                 <div class="leaders-table-wrapper">
-                    <table class="leaders-table">
+                    <table class="leaders-table" style="min-width: 730px;">
                         <thead>
                             <tr>
                                 <th class="header-basic col-team rounded-tl-2xl">Team</th>
@@ -892,7 +914,8 @@
                                 ${getSortHeader('goals_gp', 'G/GP', 'header-goals')}
                                 ${getSortHeader('oi_xg_gp', 'OI xG/GP', 'header-assists')}
                                 ${getSortHeader('oi_dsa_gp', 'OI DSA/GP', 'header-assists')}
-                                ${getSortHeader('assists_gp', 'A/GP', 'header-assists rounded-tr-2xl')}
+                                ${getSortHeader('assists_gp', 'A/GP', 'header-assists')}
+                                ${getSortHeader('total_xg_gp', 'XG + OI XG', 'bg-[#00E5FF] text-[#001F3F] rounded-tr-2xl')}
                             </tr>
                         </thead>
                         <tbody>${rows}</tbody>
@@ -994,13 +1017,14 @@
                 goals_gp: getStatsRange('goals_gp'),
                 oi_xg_gp: getStatsRange('oi_xg_gp'),
                 oi_dsa_gp: getStatsRange('oi_dsa_gp'),
-                assists_gp: getStatsRange('assists_gp')
+                assists_gp: getStatsRange('assists_gp'),
+                total_xg_gp: getStatsRange('total_xg_gp')
             };
 
             let rows = '';
             
             if (activeCount === 0) {
-                rows = `<tr><td colspan="9" class="text-center py-16 text-gray-400 font-black uppercase tracking-widest text-[10px]">No skaters added. Use the search bar above.</td></tr>`;
+                rows = `<tr><td colspan="10" class="text-center py-16 text-gray-400 font-black uppercase tracking-widest text-[10px]">No skaters added. Use the search bar above.</td></tr>`;
             } else {
                 rows = activeSkaters.map((p, i) => {
                     const logo = p ? logoMap[(p.team || '').toUpperCase()] : null;
@@ -1023,7 +1047,7 @@
                                 </div>
                             </td>
                             <td class="text-center stat-val opacity-40 col-gp" style="font-weight: 900;">${p.gp}</td>
-                            ${['xg_gp', 'dsa_gp', 'goals_gp', 'oi_xg_gp', 'oi_dsa_gp', 'assists_gp'].map(key => {
+                            ${['xg_gp', 'dsa_gp', 'goals_gp', 'oi_xg_gp', 'oi_dsa_gp', 'assists_gp', 'total_xg_gp'].map(key => {
                                 const val = p[key] || 0;
                                 const rank = p[key + '_rank'] || 0;
                                 const color = getCompareBadgeColor(val, ranges[key].min, ranges[key].max, activeCount);
@@ -1037,7 +1061,7 @@
 
             section.innerHTML = `
                 <div class="leaders-table-wrapper">
-                    <table class="leaders-table">
+                    <table class="leaders-table" style="min-width: 730px;">
                         <thead>
                             <tr>
                                 <th class="header-basic col-team rounded-tl-2xl">Team</th>
@@ -1048,7 +1072,8 @@
                                 <th class="header-goals col-stat">G/GP</th>
                                 <th class="header-assists col-stat">OI xG/GP</th>
                                 <th class="header-assists col-stat">OI DSA/GP</th>
-                                <th class="header-assists rounded-tr-2xl col-stat">A/GP</th>
+                                <th class="header-assists col-stat">A/GP</th>
+                                <th class="bg-[#00E5FF] text-[#001F3F] rounded-tr-2xl col-stat">XG + OI XG</th>
                             </tr>
                         </thead>
                         <tbody>${rows}</tbody>
