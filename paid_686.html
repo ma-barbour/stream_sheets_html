@@ -243,16 +243,15 @@
         }
 
         .bg-sunday { background-color: #f1f5f9 !important; color: #475569 !important; }
-        .opponent-logo { width: 38px; height: 38px; object-fit: contain; } 
+        .opponent-logo { width: 40px; height: 40px; object-fit: contain; }
         .xg-badge { 
-            font-size: 7px; 
+            font-size: 7.5px; 
             font-weight: 900; 
-            padding: 1px 2px; 
+            padding: 1px 3px; 
             line-height: 1;
-            border-radius: 2px; 
+            border-radius: 3px; 
             color: #001F3F; 
-            border: 1px solid rgba(0,0,0,0.1); 
-            transform: scale(0.65);
+            border: 1px solid rgba(0,0,0,0.12); 
             margin-top: -2px;
         }
         .filtered-out { opacity: 0.3; }
@@ -822,27 +821,23 @@
             // Dynamic Sorting Logic
             displayData.sort((a, b) => {
                 if (isRanks) {
-                    // Sort by Rank Ascending (1, 2, 3...)
                     const rankKey = leadersSortCol + '_rank';
                     const rankA = parseInt(a[rankKey]) || 9999;
                     const rankB = parseInt(b[rankKey]) || 9999;
                     
                     if (rankA !== rankB) return rankA - rankB;
                     
-                    // Tie-breaker: Fallback to underlying value if ranks are tied (e.g., F Rank 1 vs D Rank 1)
                     const valA = parseFloat(a[leadersSortCol]) || 0;
                     const valB = parseFloat(b[leadersSortCol]) || 0;
                     if (valB !== valA) return valB - valA;
                     
                     return (parseFloat(b.xg_gp) || 0) - (parseFloat(a.xg_gp) || 0);
                 } else {
-                    // Sort by Value Descending (Highest to lowest)
                     const valA = parseFloat(a[leadersSortCol]) || 0;
                     const valB = parseFloat(b[leadersSortCol]) || 0;
                     
                     if (valB !== valA) return valB - valA;
                     
-                    // Fallback Sorting to break ties
                     if (leadersSortCol !== 'xg_gp' && b.xg_gp !== a.xg_gp) return b.xg_gp - a.xg_gp;
                     if (leadersSortCol !== 'dsa_gp' && b.dsa_gp !== a.dsa_gp) return b.dsa_gp - a.dsa_gp;
                     if (leadersSortCol !== 'goals_gp' && b.goals_gp !== a.goals_gp) return b.goals_gp - a.goals_gp;
@@ -858,14 +853,16 @@
             const rows = displayData.slice(0, 200).map(p => {
                 const logo = logoMap[(p.team || '').toUpperCase()];
                 const fullPos = (p.pos || '').toUpperCase() === 'D' ? 'Defender' : 'Forward';
+                const safeName = (p.skater || '').replace(/"/g, '"');
+                const safeId = (p.statsId || '').replace(/"/g, '"');
                 return `
                     <tr>
                         <td class="col-team text-center">
                             ${logo ? `<img src="${logo}" class="w-8 h-8 md:w-12 md:h-12 object-contain mx-auto">` : `<span class="text-[10px] font-black">${p.team}</span>`}
                         </td>
                         <td class="col-skater text-left">
-                            <div class="flex flex-col">
-                                <span class="text-xs md:text-sm font-black tracking-tight">${p.skater}</span>
+                            <div class="flex flex-col cursor-pointer group" onclick="jumpToGameLogSkater(this.dataset.name, this.dataset.id)" data-name="${safeName}" data-id="${safeId}" title="View ${safeName} game logs">
+                                <span class="text-xs md:text-sm font-black tracking-tight text-[#001F3F] group-hover:text-blue-600 transition-colors">${p.skater}</span>
                                 <span class="pos-badge">${fullPos}</span>
                             </div>
                         </td>
@@ -881,7 +878,6 @@
                 `;
             }).join('');
 
-            // Helper to generate sortable headers
             const getSortHeader = (key, label, baseClass) => {
                 const isActive = leadersSortCol === key;
                 return `
@@ -899,7 +895,7 @@
                     <p class="text-[8px] md:text-[10px] text-gray-400 font-black uppercase tracking-widest text-center max-w-xl leading-relaxed">
                         ALL DATA EXCLUDE EMPTY NETS<br>
                         ALL ON-ICE DATA EXCLUDE THE SKATER'S OWN XG AND DSA<br>
-                        <span class="text-[#001F3F] mt-2 block">CLICK HEADERS TO SORT</span>
+                        <span class="text-[#001F3F] mt-2 block">CLICK HEADERS TO SORT • CLICK ANY SKATER FOR GAME LOGS</span>
                     </p>
                 </div>
                 <div class="leaders-table-wrapper">
@@ -928,18 +924,29 @@
             container.appendChild(section);
         }
 
+        let showComparePeripherals = false;
+
+        function toggleComparePeripherals() {
+            showComparePeripherals = !showComparePeripherals;
+            renderContent();
+        }
+
         function renderCompareHeader(container) {
             container.innerHTML = `
                 <h2 class="page-title mb-4">COMPARE SKATERS</h2>
                 
-                <div class="flex justify-center mb-6">
+                <div class="flex flex-wrap items-center justify-center gap-3 mb-6">
                     <div class="bg-white p-0.5 rounded-full border border-gray-200 shadow-sm inline-flex">
                         <button onclick="toggleLeadersMode('values')" class="px-5 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest transition-all ${leadersDisplayMode === 'values' ? 'bg-[#001F3F] text-white shadow-md' : 'text-gray-400 hover:text-[#001F3F]'}">Values</button>
                         <button onclick="toggleLeadersMode('ranks')" class="px-5 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest transition-all ${leadersDisplayMode === 'ranks' ? 'bg-[#001F3F] text-white shadow-md' : 'text-gray-400 hover:text-[#001F3F]'}">Ranks</button>
                     </div>
+                    <button onclick="toggleComparePeripherals()" class="px-4 py-2 rounded-full text-[9px] font-black uppercase tracking-widest transition-all border shadow-sm inline-flex items-center gap-1.5 ${showComparePeripherals ? 'bg-[#001F3F] text-white border-[#001F3F] shadow-md' : 'bg-white text-gray-400 border-gray-200 hover:text-[#001F3F]'}">
+                        <span>${showComparePeripherals ? '✓' : '+'}</span>
+                        <span>Shots / Hits / Blocks</span>
+                    </button>
                 </div>
 
-                <!-- NEW: GLOBAL ADD SKATER SEARCH -->
+                <!-- GLOBAL ADD SKATER SEARCH -->
                 <div class="flex justify-center mb-6 md:mb-8">
                     <div class="relative w-full max-w-sm">
                         <button onclick="toggleDropdown('compare-add-dropdown')" id="compare-add-btn" class="w-full flex items-center justify-between px-6 md:px-8 py-3 bg-white border-2 border-gray-100 rounded-full hover:border-blue-100 transition-all shadow-lg group">
@@ -955,14 +962,18 @@
                                 <input type="text" placeholder="Search skater to add..." onclick="event.stopPropagation()" onkeyup="filterCompareAddSearch(event)" class="w-full px-4 py-2 bg-gray-50 border border-gray-100 rounded-xl text-xs font-bold outline-none focus:border-blue-200 transition-all">
                             </div>
                             <div class="overflow-y-auto no-scrollbar flex flex-col gap-1">
-                                ${skaterList.map(s => `
-                                    <button onclick="addCompareSkater('${s.id}')" data-name="${s.name}" class="compare-add-option flex items-center gap-4 px-4 py-3 rounded-2xl text-sm font-black transition-all hover:bg-gray-50 text-gray-500">
+                                ${skaterList.map(s => {
+                                    const safeId = (s.id || '').replace(/"/g, '"');
+                                    const safeName = (s.name || '').replace(/"/g, '"');
+                                    return `
+                                    <button onclick="addCompareSkater(this.dataset.id)" data-id="${safeId}" data-name="${safeName}" class="compare-add-option flex items-center gap-4 px-4 py-3 rounded-2xl text-sm font-black transition-all hover:bg-gray-50 text-gray-500">
                                         ${logoMap[s.team] ? `<img src="${logoMap[s.team]}" class="w-8 h-8 object-contain">` : `<div class="w-8 h-8 bg-gray-100 rounded-lg"></div>`}
                                         <div class="flex flex-col items-start leading-tight">
                                             <span class="uppercase tracking-wider">${s.name}</span>
                                             <span class="text-[10px] opacity-60">${s.pos} • ${s.team}</span>
                                         </div>
-                                    </button>`).join('')}
+                                    </button>`;
+                                }).join('')}
                             </div>
                         </div>
                     </div>
@@ -971,7 +982,8 @@
                 <div class="flex flex-col items-center mb-6 md:mb-10 pb-4 md:pb-6 border-b border-gray-50 gap-2">
                     <p class="text-[8px] md:text-[10px] text-gray-400 font-black uppercase tracking-widest text-center max-w-xl leading-relaxed">
                         ALL DATA EXCLUDE EMPTY NETS<br>
-                        ALL ON-ICE DATA EXCLUDE THE SKATER'S OWN XG AND DSA
+                        ALL ON-ICE DATA EXCLUDE THE SKATER'S OWN XG AND DSA<br>
+                        <span class="text-[#001F3F] mt-1 inline-block">ADJUST UPCOMING SCHEDULE DATA ON THE SCHEDULE TAB</span>
                     </p>
                 </div>`;
         }
@@ -1000,10 +1012,66 @@
         function renderComparePage(container) {
             const section = document.createElement('section');
             section.className = "bg-white rounded-3xl md:rounded-[3rem] shadow-2xl shadow-gray-200/40 border border-gray-50 p-4 md:p-12 relative animate-fade-in";
-            
-            const activeSkaters = selectedCompareSkaters.map(sid => statsData.find(s => s.statsId === sid)).filter(Boolean);
-            const activeCount = activeSkaters.length;
+
+            // Index hits/blocks for fast lookup
+            const hitsBlocksMap = {};
+            hitsBlocksData.forEach(h => {
+                if (h && h.statsId) hitsBlocksMap[h.statsId] = h;
+            });
+
             const isRanks = leadersDisplayMode === 'ranks';
+
+            // Compute position-split ranks for Shots / Hits / Blocks when in Ranks mode
+            const peripheralRanks = {};
+            if (showComparePeripherals && isRanks) {
+                const assignPosRanks = (group, metric, getter) => {
+                    const scored = group.map(s => ({ id: s.statsId, val: getter(s) }))
+                        .sort((a, b) => b.val - a.val);
+                    let prevVal = null, prevRank = 0;
+                    scored.forEach((item, idx) => {
+                        const rounded = Math.round(item.val * 1e6);
+                        const rank = (prevVal !== null && rounded === prevVal) ? prevRank : idx + 1;
+                        if (prevVal === null || rounded !== prevVal) { prevRank = rank; prevVal = rounded; }
+                        if (!peripheralRanks[item.id]) peripheralRanks[item.id] = {};
+                        peripheralRanks[item.id][metric] = rank;
+                    });
+                };
+                const isDef = (p) => ['D', 'DEF'].includes((p.pos || '').toUpperCase());
+                const forwards = statsData.filter(p => !isDef(p));
+                const defenders = statsData.filter(p => isDef(p));
+                [forwards, defenders].forEach(grp => {
+                    assignPosRanks(grp, 'shots_gp_rank', s => s.shots_gp || 0);
+                    assignPosRanks(grp, 'hits_gp_rank', s => (hitsBlocksMap[s.statsId]?.hits_gp) || 0);
+                    assignPosRanks(grp, 'blocks_gp_rank', s => (hitsBlocksMap[s.statsId]?.blocks_gp) || 0);
+                });
+            }
+
+            const activeSkaters = selectedCompareSkaters
+                .map(sid => statsData.find(s => s.statsId === sid))
+                .filter(Boolean)
+                .map(s => {
+                    const toiInfo = toiRanksMap[s.statsId] || {};
+                    const hb = hitsBlocksMap[s.statsId] || {};
+                    const pRanks = peripheralRanks[s.statsId] || {};
+                    return {
+                        ...s,
+                        ev_pp_toi: toiInfo.toi || 0,
+                        ev_pp_toi_rank: toiInfo.rank || 0,
+                        hits_gp: hb.hits_gp || 0,
+                        blocks_gp: hb.blocks_gp || 0,
+                        shots_gp_rank: pRanks.shots_gp_rank || 0,
+                        hits_gp_rank: pRanks.hits_gp_rank || 0,
+                        blocks_gp_rank: pRanks.blocks_gp_rank || 0
+                    };
+                })
+                .sort((a, b) => {
+                    if (b.total_xg_gp !== a.total_xg_gp) return b.total_xg_gp - a.total_xg_gp;
+                    if (b.xg_gp !== a.xg_gp) return b.xg_gp - a.xg_gp;
+                    return b.oi_xg_gp - a.oi_xg_gp;
+                });
+
+            const activeCount = activeSkaters.length;
+            const totalCols = showComparePeripherals ? 14 : 11;
 
             const getStatsRange = (key) => {
                 if (activeCount === 0) return { min: 0, max: 0 };
@@ -1011,69 +1079,183 @@
                 return { min: Math.min(...vals), max: Math.max(...vals) };
             };
 
-            const ranges = {
-                xg_gp: getStatsRange('xg_gp'),
-                dsa_gp: getStatsRange('dsa_gp'),
-                goals_gp: getStatsRange('goals_gp'),
-                oi_xg_gp: getStatsRange('oi_xg_gp'),
-                oi_dsa_gp: getStatsRange('oi_dsa_gp'),
-                assists_gp: getStatsRange('assists_gp'),
-                total_xg_gp: getStatsRange('total_xg_gp')
+            const statKeys = ['ev_pp_toi', 'xg_gp', 'dsa_gp', 'goals_gp', 'oi_xg_gp', 'oi_dsa_gp', 'assists_gp', 'total_xg_gp'];
+            if (showComparePeripherals) {
+                statKeys.push('shots_gp', 'hits_gp', 'blocks_gp');
+            }
+
+            const ranges = {};
+            statKeys.forEach(k => { ranges[k] = getStatsRange(k); });
+
+            // Precompute upcoming schedule lookup & opponent xG color scale for matchup strips
+            const totalHeaders = (scheduleData.headers || []).slice(1).filter(h => h && h.trim() !== '');
+            const totalDateCount = totalHeaders.length;
+            const validSchedRows = (scheduleData.rows || []).filter(r => (r[0] || '').trim() !== '');
+            const teamScheduleMap = {};
+            const visibleOppSet = new Set();
+
+            validSchedRows.forEach(row => {
+                const tri = (row[0] || '').toUpperCase();
+                const opps = row.slice(1, 1 + totalDateCount);
+                teamScheduleMap[tri] = opps;
+                opps.forEach(o => { if (o && o.trim() !== '') visibleOppSet.add(o.toUpperCase()); });
+            });
+
+            const dailyGameCounts = Array(totalDateCount).fill(0).map((_, i) => {
+                let s = 0;
+                validSchedRows.forEach(row => {
+                    const opp = row[i + 1];
+                    if (opp && opp.trim() !== '') s += 0.5;
+                });
+                return Math.round(s);
+            });
+
+            const oppXgVals = Array.from(visibleOppSet).map(o => opponentXGMap[o]).filter(v => v !== undefined);
+            const minOppXg = oppXgVals.length > 0 ? Math.min(...oppXgVals, 1.5) : 1.5;
+            const maxOppXg = oppXgVals.length > 0 ? Math.max(...oppXgVals, 4.0) : 4.0;
+
+            const getOppBadgeColor = (val) => {
+                if (maxOppXg === minOppXg) return '#ffffff';
+                const mid = (minOppXg + maxOppXg) / 2;
+                if (val < mid) {
+                    const pct = (val - minOppXg) / (mid - minOppXg);
+                    return `rgb(255, ${Math.round(238 + (255 - 238) * pct)}, ${Math.round(0 + (255 - 0) * pct)})`;
+                }
+                const pct = (val - mid) / (maxOppXg - mid);
+                return `rgb(${Math.round(255 + (0 - 255) * pct)}, ${Math.round(255 + (229 - 255) * pct)}, 255)`;
+            };
+
+            const buildMatchupStripRow = (teamCode) => {
+                if (totalDateCount === 0) return '';
+                const opps = teamScheduleMap[teamCode] || [];
+                const startIdx = Math.max(0, scheduleStartIndex);
+                const endIdx = Math.min(scheduleEndIndex, totalDateCount - 1);
+                const games = [];
+
+                for (let i = startIdx; i <= endIdx; i++) {
+                    const opp = (opps[i] || '').trim().toUpperCase();
+                    if (!opp) continue;
+                    const parts = totalHeaders[i].replace(/,/g, '').trim().split(/\s+/);
+                    const shortDay = parts.length >= 3 ? `${parts[0]} ${parseInt(parts[2], 10)}` : totalHeaders[i].replace(/,/g, '');
+                    const oppXg = opponentXGMap[opp] || 0;
+                    const isLight = dailyGameCounts[i] <= lightNightMaxGames;
+                    games.push({ opp, shortDay, fullDate: totalHeaders[i].replace(/,/g, ''), oppXg, isLight });
+                }
+
+                const lightCount = games.filter(g => g.isLight).length;
+                const avgOppXg = games.length > 0
+                    ? (games.reduce((sum, g) => sum + g.oppXg, 0) / games.length).toFixed(2)
+                    : null;
+
+                const gamesHtml = games.length > 0
+                    ? games.map(g => {
+                        const oLogo = logoMap[g.opp];
+                        return `
+                            <div title="${g.fullDate} vs ${g.opp} (${g.isLight ? 'Light Night • ' : ''}Opp xG/GP: ${g.oppXg.toFixed(2)})"
+                                 class="flex flex-col items-center justify-center px-2 py-1 rounded-xl border shrink-0 ${g.isLight ? 'border-purple-200 bg-purple-50/70' : 'border-gray-200/80 bg-white'}">
+                                <span class="text-[7px] font-black uppercase tracking-tight leading-none mb-0.5 ${g.isLight ? 'text-[#9D00FF]' : 'text-gray-400'}">${g.shortDay}</span>
+                                ${oLogo
+                                    ? `<img src="${oLogo}" alt="${g.opp}" class="w-9 h-9 object-contain">`
+                                    : `<span class="text-[9px] font-black text-[#001F3F] my-1">${g.opp}</span>`
+                                }
+                                <span class="xg-badge" style="background-color: ${getOppBadgeColor(g.oppXg)}">${g.oppXg.toFixed(2)}</span>
+                            </div>`;
+                    }).join('')
+                    : `<span class="text-[9px] font-black uppercase tracking-widest text-gray-300 italic">No upcoming games in selected window</span>`;
+
+                return `
+                    <tr>
+                        <td colspan="${totalCols}" style="padding: 6px 14px 12px 14px; background-color: #f8fafc; border-bottom: 2px solid #e2e8f0;">
+                            <div class="flex items-center gap-3">
+                                <div class="flex flex-col shrink-0 pr-3 border-r border-gray-200/80 min-w-[118px]">
+                                    <span class="text-[10px] font-black uppercase tracking-widest text-black">Upcoming</span>
+                                    <div class="flex items-baseline gap-1.5 leading-tight my-0.5">
+                                        <span class="text-xs font-black text-[#001F3F]">${games.length} GP</span>
+                                        <span class="text-[9px] font-black text-[#9D00FF] uppercase">${lightCount} Light</span>
+                                    </div>
+                                    ${avgOppXg ? `<span class="text-[10px] font-black text-black uppercase tracking-tight whitespace-nowrap">Avg Opp xG: ${avgOppXg}</span>` : ''}
+                                </div>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    ${gamesHtml}
+                                </div>
+                            </div>
+                        </td>
+                    </tr>`;
             };
 
             let rows = '';
             
             if (activeCount === 0) {
-                rows = `<tr><td colspan="10" class="text-center py-16 text-gray-400 font-black uppercase tracking-widest text-[10px]">No skaters added. Use the search bar above.</td></tr>`;
+                rows = `<tr><td colspan="${totalCols}" class="text-center py-16 text-gray-400 font-black uppercase tracking-widest text-[10px]">No skaters added. Use the search bar above.</td></tr>`;
             } else {
-                rows = activeSkaters.map((p, i) => {
-                    const logo = p ? logoMap[(p.team || '').toUpperCase()] : null;
-                    const fullPos = p ? ((p.pos || '').toUpperCase() === 'D' ? 'Defender' : 'Forward') : '';
+                rows = activeSkaters.map(p => {
+                    const teamCode = (p.team || '').toUpperCase();
+                    const logo = logoMap[teamCode] || null;
+                    const fullPos = (p.pos || '').toUpperCase() === 'D' ? 'Defender' : 'Forward';
+                    const safeId = (p.statsId || '').replace(/"/g, '"');
+                    const matchupRow = buildMatchupStripRow(teamCode);
+                    const cellStyle = `background-color: #ffffff; ${matchupRow ? 'border-bottom: none;' : 'border-bottom: 2px solid #e2e8f0;'}`;
+
+                    const statCells = statKeys.map(key => {
+                        const val = p[key] || 0;
+                        const rank = p[key + '_rank'] || 0;
+                        const color = getCompareBadgeColor(val, ranges[key].min, ranges[key].max, activeCount);
+                        let displayVal;
+                        if (isRanks) {
+                            displayVal = rank > 0 ? rank : '-';
+                        } else if (key === 'ev_pp_toi') {
+                            displayVal = val > 0 ? decimalToMMSS(val) : '-';
+                        } else {
+                            displayVal = val.toFixed(2);
+                        }
+                        return `<td class="text-center col-stat" style="${cellStyle}"><span class="compare-stat-badge" style="background-color: ${color}">${displayVal}</span></td>`;
+                    }).join('');
 
                     return `
                         <tr class="group">
-                            <td class="col-team text-center">
+                            <td class="col-team text-center" style="${cellStyle}">
                                 ${logo ? `<img src="${logo}" class="w-8 h-8 md:w-12 md:h-12 object-contain mx-auto">` : `<div class="w-8 h-8 md:w-12 md:h-12 bg-gray-50 rounded-xl mx-auto border-2 border-dashed border-gray-100"></div>`}
                             </td>
-                            <td class="col-skater text-left">
+                            <td class="col-skater text-left" style="${cellStyle}">
                                 <div class="flex items-center justify-between pr-2">
                                     <div class="flex flex-col">
                                         <span class="text-xs md:text-sm font-black tracking-tight text-[#001F3F]">${p.skater}</span>
                                         <span class="pos-badge">${fullPos}</span>
                                     </div>
-                                    <button onclick="removeCompareSkater('${p.statsId}')" class="opacity-100 md:opacity-0 group-hover:opacity-100 transition-opacity p-2 text-gray-300 hover:text-red-500 rounded-full hover:bg-red-50" title="Remove Skater">
+                                    <button onclick="removeCompareSkater(this.dataset.id)" data-id="${safeId}" class="opacity-100 md:opacity-0 group-hover:opacity-100 transition-opacity p-2 text-gray-300 hover:text-red-500 rounded-full hover:bg-red-50" title="Remove Skater">
                                         <svg class="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"></path></svg>
                                     </button>
                                 </div>
                             </td>
-                            <td class="text-center stat-val opacity-40 col-gp" style="font-weight: 900;">${p.gp}</td>
-                            ${['xg_gp', 'dsa_gp', 'goals_gp', 'oi_xg_gp', 'oi_dsa_gp', 'assists_gp', 'total_xg_gp'].map(key => {
-                                const val = p[key] || 0;
-                                const rank = p[key + '_rank'] || 0;
-                                const color = getCompareBadgeColor(val, ranges[key].min, ranges[key].max, activeCount);
-                                const displayVal = isRanks ? (rank > 0 ? rank : '-') : val.toFixed(2);
-                                return `<td class="text-center col-stat"><span class="compare-stat-badge" style="background-color: ${color}">${displayVal}</span></td>`;
-                            }).join('')}
+                            <td class="text-center stat-val text-[#001F3F] col-gp" style="font-weight: 900; ${cellStyle}">${p.gp}</td>
+                            ${statCells}
                         </tr>
+                        ${matchupRow}
                     `;
                 }).join('');
             }
 
             section.innerHTML = `
-                <div class="leaders-table-wrapper">
-                    <table class="leaders-table" style="min-width: 730px;">
+                <div class="leaders-table-wrapper" style="max-height: 175vh;">
+                    <table class="leaders-table" style="min-width: ${showComparePeripherals ? '990px' : '800px'};">
                         <thead>
                             <tr>
                                 <th class="header-basic col-team rounded-tl-2xl">Team</th>
                                 <th class="header-basic col-skater text-left">Skater</th>
                                 <th class="header-basic col-gp">GP</th>
+                                <th class="header-basic col-stat">EV+PP TOI</th>
                                 <th class="header-goals col-stat">xG/GP</th>
                                 <th class="header-goals col-stat">DSA/GP</th>
                                 <th class="header-goals col-stat">G/GP</th>
                                 <th class="header-assists col-stat">OI xG/GP</th>
                                 <th class="header-assists col-stat">OI DSA/GP</th>
                                 <th class="header-assists col-stat">A/GP</th>
-                                <th class="bg-[#00E5FF] text-[#001F3F] rounded-tr-2xl col-stat">XG + OI XG</th>
+                                <th class="bg-[#00E5FF] text-[#001F3F] ${showComparePeripherals ? '' : 'rounded-tr-2xl'} col-stat">XG + OI XG</th>
+                                ${showComparePeripherals ? `
+                                <th class="bg-gray-200 text-[#001F3F] col-stat">SOG/GP</th>
+                                <th class="bg-gray-200 text-[#001F3F] col-stat">HIT/GP</th>
+                                <th class="bg-gray-200 text-[#001F3F] rounded-tr-2xl col-stat">BLK/GP</th>
+                                ` : ''}
                             </tr>
                         </thead>
                         <tbody>${rows}</tbody>
@@ -1443,6 +1625,19 @@
                 </div>`;
         }
 
+        function jumpToTeamXG(teamCode) {
+            if (!teamCode) return;
+            const target = teamCode.toUpperCase();
+            if (currentTeam !== target) {
+                availablePlayers = null;
+            }
+            currentTeam = target;
+            switchPage('xg');
+            const navBtn = document.getElementById('btn-xg');
+            if (navBtn) navBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
         function renderSchedulePage(container) {
             if (!dataFetchStatus.schedule) {
                 container.innerHTML = `<div class="py-32 text-center text-[10px] font-black uppercase tracking-[0.3em] text-gray-400 animate-pulse">Syncing Schedule Data...</div>`;
@@ -1509,6 +1704,7 @@
                 <p class="text-[7px] md:text-[9px] text-gray-400 font-black uppercase tracking-widest text-center max-w-lg mx-auto mb-6 md:mb-10 leading-relaxed">
                     GRID VALUES SHOW OPPONENT AVERAGE XG/GP ALLOWED DURING REGULATION IN THE LAST TWO WEEKS
                     ${isLightMode ? `<br><span class="text-[#001F3F] mt-1 inline-block">COUNTING GAMES ON NIGHTS WITH ${lightNightMaxGames} OR FEWER NHL GAMES</span>` : ''}
+                    <br><span class="text-[#001F3F] mt-1 inline-block">CLICK ANY TEAM LOGO TO VIEW TEAM xG</span>
                 </p>
                 <div class="schedule-container">
                     <div class="schedule-grid" style="grid-template-columns: 70px 44px repeat(${totalDateCount}, 52px);">
@@ -1517,7 +1713,7 @@
                         ${sumsArray.map((sum, i) => `<div class="daily-sum-strip" style="grid-column: ${i+3}; grid-row: 1; border-bottom: 3px solid #64748b; font-weight: 900; background-color: ${getGPColor(maxDailySum + minDailySum - sum, minDailySum, maxDailySum)} !important; top: 0;">${sum}</div>`).join('')}
                         ${totalHeaders.map((date, i) => `<div class="grid-header date-header-cell ${!isDayDimmed(i) && hasActiveFilter ? 'active-date-pulse' : ''} ${date.toUpperCase().includes('SUN') ? 'bg-sunday' : ''}" style="grid-column: ${i+3}; grid-row: 2; border-bottom: 3px solid #64748b;"><span>${date.replace(/,/g, '').split(' ')[0] || ''}</span><span>${date.replace(/,/g, '').split(' ')[1] || ''}</span><span>${date.replace(/,/g, '').split(' ')[2] || ''}</span></div>`).join('')}
                         ${processedRows.map((row, rIdx) => `
-                            <div class="grid-cell" style="grid-row: ${rIdx+3}; grid-column: 1; border-right: none !important; border-left: 1px solid #f1f5f9;">${logoMap[row.teamTri] ? `<img src="${logoMap[row.teamTri]}" class="w-12 h-12 object-contain">` : `<span class="text-[10px] font-black">${row.teamTri}</span>`}</div>
+                            <div onclick="jumpToTeamXG('${row.teamTri}')" title="View ${row.teamTri} on Team xG" class="grid-cell cursor-pointer hover:bg-blue-50/60 transition-colors group" style="grid-row: ${rIdx+3}; grid-column: 1; border-right: none !important; border-left: 1px solid #f1f5f9;">${logoMap[row.teamTri] ? `<img src="${logoMap[row.teamTri]}" class="w-12 h-12 object-contain group-hover:scale-110 transition-transform">` : `<span class="text-[10px] font-black group-hover:text-blue-600">${row.teamTri}</span>`}</div>
                             <div class="grid-cell" style="grid-row: ${rIdx+3}; grid-column: 2; background-color:${getGPColor(row.gpCount, minGp, maxGp)} !important; border-right: 3px solid #cbd5e1; font-weight: 900;">${row.gpCount}</div>${row.allOpponents.map((opp, i) => `<div class="grid-cell ${isDayDimmed(i) ? 'filtered-out' : ''} ${totalHeaders[i].toUpperCase().includes('SUN') ? 'bg-sunday' : ''}" style="grid-row: ${rIdx+3}; grid-column: ${i+3}">${opp && logoMap[opp.toUpperCase()] ? `<img src="${logoMap[opp.toUpperCase()]}" class="opponent-logo"><span class="xg-badge" style="background-color: ${getGPColor(opponentXGMap[opp.toUpperCase()] || 0, minOppXg, maxOppXg)}">${(opponentXGMap[opp.toUpperCase()] || 0).toFixed(2)}</span>` : ''}</div>`).join('')}`).join('')}
                     </div>
                 </div>
@@ -2494,7 +2690,6 @@
             const idMatch = currentBPSkaterId.match(/\d+$/);
             const nhlId = idMatch ? idMatch[0] : '';
             const mugshotUrl = nhlId ? `https://assets.nhle.com/mugs/nhl/latest/${nhlId}.png` : '';
-            const teamLogo = logoMap[(skaterInfo.team || '').toUpperCase()];
 
             // Points Math
             const fs_points = (fs.goals || 0) + (fs.assists || 0);
@@ -2632,22 +2827,6 @@
                         </div>
                     </div>
                 </div>` : '';
-                
-            // Game Logs
-            let gameLogsHtml = '';
-            const skaterLogs = gameLogsData.filter(log => log.key === currentBPSkaterId).sort((a,b) => new Date(b.date) - new Date(a.date));
-            if (skaterLogs.length > 0) {
-                const maxTOI = Math.max(...skaterLogs.map(l => l.total), 1);
-                const legend = `<div class="flex flex-col items-center mb-6 border-b border-gray-50 pb-4 gap-3"><h3 class="text-[10px] md:text-xs font-black tracking-[0.2em] text-[#001F3F] uppercase">Recent Game Logs</h3><div class="flex flex-wrap justify-center items-center gap-4"><div class="flex items-center gap-2"><div class="w-3 h-3 bg-[#334155] rounded"></div><span class="text-[8px] font-black text-gray-400 uppercase">EV</span></div><div class="flex items-center gap-2"><div class="w-3 h-3 bg-[#FFEE00] rounded"></div><span class="text-[8px] font-black text-gray-400 uppercase">PP</span></div><div class="flex items-center gap-2"><div class="w-3 h-3 bg-[#ef4444] rounded"></div><span class="text-[8px] font-black text-gray-400 uppercase">SH</span></div><div class="flex items-center gap-2"><div class="w-3 h-3 bg-[#9D00FF] rounded"></div><span class="text-[8px] font-black text-gray-400 uppercase">OT</span></div></div></div>`;
-                const xAxisTitle = `<div class="log-row mb-4"><div class="flex justify-center col-start-3"><span class="text-[8px] md:text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">TOI</span></div><div class="flex justify-center col-start-4"><span class="text-[8px] md:text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">PP %</span></div></div>`;
-                const logsRows = skaterLogs.map(log => {
-                    const oppLogo = logoMap[log.opp.toUpperCase()], totalW = (log.total / maxTOI) * 100;
-                    const ppPerc = Math.round((ppDataMap[log.key] && ppDataMap[log.key][log.date]) || 0);
-                    const badgeClass = ppPerc >= 50 ? 'bg-[#FFEE00] border-yellow-400/50 animate-pp-pulse' : 'bg-gray-100 border-gray-200';
-                    return `<div class="log-row"><div class="flex items-center justify-start gap-0 md:gap-1"><img src="${teamLogo}" class="w-8 h-8 md:w-10 md:h-10 object-contain"><span class="text-[7px] font-black text-gray-300">vs</span><img src="${oppLogo}" class="w-8 h-8 md:w-10 md:h-10 object-contain"></div><div class="bar-container"><span class="absolute left-1.5 top-1/2 -translate-y-1/2 z-20 text-[8px] md:text-[10px] font-black text-white pointer-events-none drop-shadow-md whitespace-nowrap">${log.date.split('-').slice(1).join('/')}</span><div class="flex h-full overflow-hidden" style="width: ${totalW}%; border-radius: 6px;"><div class="bar-ev h-full" style="width: ${(log.ev / log.total) * 100}%"></div><div class="bar-pp h-full" style="width: ${(log.pp / log.total) * 100}%"></div><div class="bar-sh h-full" style="width: ${(log.sh / log.total) * 100}%"></div><div class="bar-ot h-full" style="width: ${(log.ot / log.total) * 100}%"></div></div></div><div class="flex items-center justify-center"><span class="text-[10px] md:text-[11px] font-black text-[#001F3F]">${decimalToMMSS(log.total)}</span></div><div class="flex items-center justify-center"><div class="px-2 py-1 rounded-lg shadow-sm border ${badgeClass}"><span class="text-[10px] md:text-[11px] font-black text-[#001F3F]">${ppPerc}%</span></div></div></div>`;
-                }).join('');
-                gameLogsHtml = `<div class="mt-8 pt-8 border-t border-gray-50">${legend}${xAxisTitle}<div>${logsRows}</div></div>`;
-            }
 
             section.innerHTML = `
                 <!-- Profile Header -->
@@ -2748,9 +2927,6 @@
 
                 <!-- Dependencies -->
                 ${dependenciesHtml}
-                
-                <!-- Conditional Game Logs -->
-                ${gameLogsHtml}
             `;
             container.appendChild(section);
         }
