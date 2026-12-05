@@ -524,6 +524,7 @@
                             opp: log[getK(['opponent', 'opp'], 6)],
                             ev: parseFloat(log[getK(['ev_toi', 'ev'], 7)]) || 0,
                             pp: parseFloat(log[getK(['pp_toi', 'pp'], 8)]) || 0,
+                            pp_xg: parseFloat(log.pp_xg) || 0,
                             sh: parseFloat(log[getK(['sh_toi', 'sh'], 9)]) || 0,
                             ot: parseFloat(log[getK(['ot_toi', 'ot'], 10)]) || 0,
                             total: parseFloat(log[getK(['toi', 'ev_pp_toi', 'total'], 11)]) || 0,
@@ -1454,6 +1455,254 @@
                 </div>`;
         }
 
+        let showTeamPPHistory = false;
+
+        function toggleTeamPPHistory() {
+            showTeamPPHistory = !showTeamPPHistory;
+            const el = document.getElementById('team-pp-history-container');
+            if (el) el.innerHTML = renderTeamPPHistoryHtml(currentTeam);
+        }
+
+        function renderTeamPPHistoryHtml(teamCode) {
+            const target = (teamCode || '').toUpperCase();
+
+            const toggleBtn = `
+                <div class="flex flex-col items-center">
+                    <button type="button" onclick="toggleTeamPPHistory()" class="px-5 py-2.5 rounded-full text-[9px] md:text-[10px] font-black uppercase tracking-widest transition-all border shadow-sm inline-flex items-center justify-center ${showTeamPPHistory ? 'bg-[#001F3F] text-white border-[#001F3F] shadow-md' : 'bg-white text-gray-500 border-gray-200 hover:border-blue-200 hover:text-[#001F3F]'}">
+                        ${showTeamPPHistory ? 'Hide Top Power Play' : 'Show Top Power Play'}
+                    </button>
+                </div>`;
+
+            if (!showTeamPPHistory) return toggleBtn;
+
+            const gamesMap = new Map();
+            const skatersMap = new Map();
+
+            gameLogsData.forEach(log => {
+                if ((log.team || '').toUpperCase() !== target || !log.date || !log.key) return;
+
+                if (!gamesMap.has(log.date)) {
+                    gamesMap.set(log.date, {
+                        date: log.date,
+                        opp: (log.opp || '').toUpperCase(),
+                        hasTeamPP: false,
+                        byKey: new Map()
+                    });
+                }
+
+                const game = gamesMap.get(log.date);
+                const ppPercRaw = (ppDataMap[log.key] && ppDataMap[log.key][log.date]) || 0;
+                const ppPct = Math.round(ppPercRaw);
+                const ppToi = log.pp || 0;
+                const ppXg = parseFloat(log.pp_xg) || 0;
+
+                if (ppToi > 0 || ppPercRaw > 0) {
+                    game.hasTeamPP = true;
+                }
+
+                game.byKey.set(log.key, { ppPct, ppPercRaw, ppToi, ppXg });
+
+                if (!skatersMap.has(log.key)) {
+                    const idMatch = String(log.skaterId || log.key || '').match(/\d+$/);
+                    skatersMap.set(log.key, {
+                        key: log.key,
+                        skater: log.skater,
+                        pos: (log.pos || '').toUpperCase(),
+                        nhlId: idMatch ? idMatch[0] : '',
+                        pp1Count: 0,
+                        ppSum: 0,
+                        ppGamesPlayed: 0
+                    });
+                }
+            });
+
+            // Chronological left-to-right (oldest -> newest) to match the Opponents strip above
+            const games = Array.from(gamesMap.values())
+                .sort((a, b) => a.date.localeCompare(b.date));
+
+            if (games.length === 0) {
+                return `
+                    ${toggleBtn}
+                    <p class="mt-6 text-center text-[10px] font-black uppercase tracking-widest text-gray-300 italic">No recent game logs found for ${target}</p>`;
+            }
+
+            // Tally 50%+ appearances and average PP% across games where the team had a PP
+            const teamPPGamesCount = games.filter(g => g.hasTeamPP).length;
+
+            games.forEach(g => {
+                if (!g.hasTeamPP) return;
+                g.byKey.forEach((entry, key) => {
+                    const s = skatersMap.get(key);
+                    if (!s) return;
+                    s.ppGamesPlayed++;
+                    s.ppSum += entry.ppPercRaw;
+                    if (entry.ppPct >= 50) s.pp1Count++;
+                });
+            });
+
+            // Keep only skaters with >= 1 game at 50%+; sort by 50%+ count desc, then avg PP% desc
+            const qualifiedSkaters = Array.from(skatersMap.values())
+                .filter(s => s.pp1Count > 0)
+                .map(s => ({
+                    ...s,
+                    avgPP: s.ppGamesPlayed > 0 ? s.ppSum / s.ppGamesPlayed : 0
+                }))
+                .sort((a, b) =>
+                    b.pp1Count - a.pp1Count ||
+                    b.avgPP - a.avgPP ||
+                    a.skater.localeCompare(b.skater)
+                );
+
+            if (qualifiedSkaters.length === 0) {
+                return `
+                    ${toggleBtn}
+                    <p class="mt-6 text-center text-[10px] font-black uppercase tracking-widest text-gray-300 italic">No skaters reached 50%+ PP TOI for ${target} in this period</p>`;
+            }
+
+            // Continuous yellow scale: pale yellow at 50% -> full brand #FFEE00 at 100%
+            const getPPBadgeStyle = (pct) => {
+                const t = Math.max(0, Math.min(1, (pct - 50) / 50));
+                const alpha = 0.18 + 0.82 * t;
+                const g = Math.round(255 - (255 - 238) * alpha);
+                const b = Math.round(255 - 255 * alpha);
+                const borderAlpha = (0.25 + 0.35 * t).toFixed(2);
+                return `background-color: rgb(255, ${g}, ${b}); border-color: rgba(234, 179, 8, ${borderAlpha});`;
+            };
+
+            const headerCellsHtml = games.map(g => {
+                const shortDate = g.date.split('-').slice(1).join('/');
+                const oppLogo = logoMap[g.opp];
+                return `
+                    <th class="py-3 px-1.5 text-center align-top border-b border-gray-100 min-w-[78px] md:min-w-[88px] ${g.hasTeamPP ? 'bg-white' : 'bg-gray-50/70'}">
+                        <div class="flex flex-col items-center justify-start ${g.hasTeamPP ? '' : 'opacity-50'}">
+                            ${oppLogo
+                                ? `<img src="${oppLogo}" alt="${g.opp}" title="vs ${g.opp} (${shortDate})" class="w-9 h-9 md:w-12 md:h-12 object-contain">`
+                                : `<span class="text-xs font-black text-[#001F3F] my-2">${g.opp}</span>`
+                            }
+                            <span class="mt-1 text-[9px] md:text-[10px] font-black text-gray-400 tracking-tight leading-none">${shortDate}</span>
+                            ${!g.hasTeamPP ? `<span class="mt-1 text-[7px] font-black uppercase tracking-wider text-gray-400 leading-none">No PP</span>` : ''}
+                        </div>
+                    </th>`;
+            }).join('');
+
+            const rowsHtml = qualifiedSkaters.map(s => {
+                const mugUrl = s.nhlId ? `https://assets.nhle.com/mugs/nhl/latest/${s.nhlId}.png` : '';
+                const safeName = (s.skater || '').replace(/"/g, '"');
+                const safeId = (s.key || '').replace(/"/g, '"');
+                const isDef = ['D', 'DEF'].includes(s.pos);
+                const posBadgeHtml = s.pos
+                    ? (isDef
+                        ? `<svg viewBox="0 0 18 18" class="w-[18px] h-[18px] shrink-0 font-sans animate-pulse" aria-label="Defender"><circle cx="9" cy="9" r="8.5" fill="#9D00FF" /><text x="9" y="9" dy="0.35em" text-anchor="middle" fill="#ffffff" font-size="9.5" font-weight="900">D</text></svg>`
+                        : `<svg viewBox="0 0 18 18" class="w-[18px] h-[18px] shrink-0 font-sans" aria-label="Forward"><circle cx="9" cy="9" r="8" fill="#f3f4f6" stroke="#e5e7eb" stroke-width="1" /><text x="9" y="9" dy="0.35em" text-anchor="middle" fill="#6b7280" font-size="9.5" font-weight="900">F</text></svg>`)
+                    : '';
+
+                const cellsHtml = games.map(g => {
+                    if (!g.hasTeamPP) {
+                        return `
+                            <td class="py-2.5 px-1.5 text-center border-b border-gray-50 bg-gray-50/70" title="No team power play on ${g.date}">
+                                <span class="text-[10px] font-black text-gray-300">—</span>
+                            </td>`;
+                    }
+
+                    const entry = g.byKey.get(s.key);
+                    if (!entry) {
+                        return `
+                            <td class="py-2.5 px-1.5 text-center border-b border-gray-50 group-hover:bg-blue-50/30 transition-colors" title="Did not play on ${g.date}">
+                                <span class="text-[9px] font-black uppercase tracking-wider text-gray-300">DNP</span>
+                            </td>`;
+                    }
+
+                    const ppToiStr = decimalToMMSS(entry.ppToi);
+                    const ppXgStr = entry.ppXg.toFixed(2);
+                    const subRowHtml = `
+                        <div class="mt-1 flex items-center justify-center gap-1 text-[9px] font-bold text-gray-400 leading-none whitespace-nowrap">
+                            <span>${ppToiStr}</span>
+                            <span class="text-gray-300">|</span>
+                            <span>${ppXgStr}</span>
+                        </div>`;
+
+                    if (entry.ppPct >= 50) {
+                        return `
+                            <td class="py-2.5 px-1.5 text-center border-b border-gray-50 group-hover:bg-blue-50/30 transition-colors" title="${entry.ppPercRaw.toFixed(1)}% PP TOI (${ppToiStr}) • ${ppXgStr} PP xG vs ${g.opp}">
+                                <div class="flex flex-col items-center">
+                                    <span class="inline-flex items-center justify-center min-w-[42px] px-2 py-1 rounded-lg border text-[10px] md:text-xs font-black text-[#001F3F] shadow-sm" style="${getPPBadgeStyle(entry.ppPct)}">${entry.ppPct}%</span>
+                                    ${subRowHtml}
+                                </div>
+                            </td>`;
+                    }
+
+                    return `
+                        <td class="py-2.5 px-1.5 text-center border-b border-gray-50 group-hover:bg-blue-50/30 transition-colors" title="${entry.ppPercRaw.toFixed(1)}% PP TOI (${ppToiStr}) • ${ppXgStr} PP xG vs ${g.opp}">
+                            <div class="flex flex-col items-center">
+                                <span class="inline-flex items-center justify-center min-w-[42px] px-2 py-1 rounded-lg bg-white border border-gray-200 text-[10px] md:text-xs font-bold text-gray-400">${entry.ppPct}%</span>
+                                ${subRowHtml}
+                            </div>
+                        </td>`;
+                }).join('');
+
+                return `
+                    <tr class="group">
+                        <td onclick="jumpToGameLogSkater(this.dataset.name, this.dataset.id)"
+                            data-name="${safeName}"
+                            data-id="${safeId}"
+                            title="View ${safeName} game logs (50%+ PP TOI in ${s.pp1Count} of ${teamPPGamesCount} team PP games)"
+                            class="sticky left-0 z-10 bg-white group-hover:bg-slate-50 transition-colors py-2.5 pl-3 pr-3 md:pl-4 md:pr-4 border-b border-gray-50 border-r border-gray-100 cursor-pointer min-w-[165px] sm:min-w-[215px]">
+                            <div class="flex items-center gap-2.5 md:gap-3">
+                                <div class="w-9 h-9 md:w-11 md:h-11 rounded-full bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-end justify-center">
+                                    ${mugUrl ? `<img src="${mugUrl}" alt="${safeName}" class="w-full h-full object-cover scale-[1.15] translate-y-0.5" onerror="this.style.display='none'">` : ''}
+                                </div>
+                                <div class="flex flex-col items-start min-w-0">
+                                    <span class="text-xs md:text-sm font-black text-[#001F3F] group-hover:text-blue-600 transition-colors leading-tight truncate max-w-[115px] sm:max-w-[155px]">${s.skater}</span>
+                                    <div class="mt-1 flex items-center gap-1.5">
+                                        ${posBadgeHtml}
+                                        <span class="text-[9px] font-black uppercase tracking-wider text-gray-400">${s.pp1Count}/${teamPPGamesCount} PP</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </td>
+                        ${cellsHtml}
+                    </tr>`;
+            }).join('');
+
+            return `
+                ${toggleBtn}
+                <div class="mt-6 animate-fade-in">
+                    <div class="flex flex-col items-center gap-1.5 mb-4 text-[8px] md:text-[9px] font-black uppercase tracking-widest text-gray-400 text-center">
+                        <div class="flex flex-wrap items-center justify-center gap-3">
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="w-5 h-3 rounded border border-yellow-400/50 inline-block" style="background: linear-gradient(to right, rgb(255, 252, 209), #FFEE00);"></span>
+                                50–100% PP
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="w-3 h-3 rounded bg-white border border-gray-200 inline-block"></span>
+                                <50% PP
+                            </span>
+                            <span>DNP = Did Not Play</span>
+                        </div>
+                        <span>PP TOI AND PP XG SHOWN BELOW PP%</span>
+                    </div>
+                    <div class="overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
+                        <table class="w-full border-separate border-spacing-0">
+                            <thead>
+                                <tr>
+                                    <th class="sticky left-0 z-20 bg-white py-3 pl-3 pr-3 md:pl-4 md:pr-4 text-left align-bottom border-b border-gray-100 border-r border-gray-100 text-[9px] md:text-[10px] font-black tracking-[0.2em] text-gray-400 uppercase min-w-[165px] sm:min-w-[215px]">
+                                        Skater
+                                    </th>
+                                    ${headerCellsHtml}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${rowsHtml}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="scroll-hint md:hidden">
+                        <svg class="w-3 h-3 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M17 8l4 4m0 0l-4 4m4-4H3"></path></svg>
+                        Swipe for all games
+                    </div>
+                </div>`;
+        }
+        
         function renderXGPage(container) {
             const section = document.createElement('section');
             section.className = "bg-white rounded-3xl md:rounded-[3rem] shadow-2xl shadow-gray-200/40 border border-gray-50 p-5 md:p-12 relative animate-fade-in";
@@ -1472,6 +1721,7 @@
                     </p>
                 </div>
                 <div id="charts-container" class="space-y-12"></div>
+                <div id="team-pp-history-container" class="mt-14 pt-10 border-t border-gray-50">${renderTeamPPHistoryHtml(currentTeam)}</div>
                 <div id="yahoo-feature" class="mt-20 pt-16 border-t border-gray-50">
                     <h3 class="text-[10px] md:text-[12px] font-black tracking-[0.2em] text-gray-400 uppercase text-center mb-8">Players Available In My League</h3>
                     <div class="max-w-md mx-auto mb-10">
