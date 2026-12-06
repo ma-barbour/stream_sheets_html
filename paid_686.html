@@ -39,13 +39,13 @@
         /* Chart specific styling */
         .chart-row { 
             display: grid; 
-            grid-template-columns: 24px 80px 1fr; 
+            grid-template-columns: 24px 124px 1fr; 
             align-items: center; 
             gap: 8px; 
             margin-bottom: 16px; 
         }
         @media (min-width: 640px) { 
-            .chart-row { grid-template-columns: 28px 160px 1fr; gap: 14px; margin-bottom: 16px; } 
+            .chart-row { grid-template-columns: 28px 212px 1fr; gap: 14px; margin-bottom: 16px; } 
         }
 
         /* Game Log specific layout */
@@ -162,7 +162,7 @@
         .header-assists { background-color: #9D00FF; color: white; }
         
         .col-team { width: 50px; }
-        .col-skater { width: 140px; } 
+        .col-skater { width: 195px; min-width: 175px; } 
         .col-gp { width: 40px; }
         .col-stat { width: 70px; } 
 
@@ -401,6 +401,11 @@
             const mins = Math.floor(decimal);
             const secs = Math.round((decimal - mins) * 60);
             return `${mins}:${secs.toString().padStart(2, '0')}`;
+        }
+        
+        function getSkaterMugUrl(idOrKey) {
+            const m = String(idOrKey || '').match(/\d+$/);
+            return m ? `https://assets.nhle.com/mugs/nhl/latest/${m[0]}.png` : '';
         }
         
         async function init() {
@@ -853,6 +858,7 @@
 
             const rows = displayData.slice(0, 200).map(p => {
                 const logo = logoMap[(p.team || '').toUpperCase()];
+                const mugUrl = getSkaterMugUrl(p.statsId);
                 const fullPos = (p.pos || '').toUpperCase() === 'D' ? 'Defender' : 'Forward';
                 const safeName = (p.skater || '').replace(/"/g, '"');
                 const safeId = (p.statsId || '').replace(/"/g, '"');
@@ -862,19 +868,24 @@
                             ${logo ? `<img src="${logo}" class="w-8 h-8 md:w-12 md:h-12 object-contain mx-auto">` : `<span class="text-[10px] font-black">${p.team}</span>`}
                         </td>
                         <td class="col-skater text-left">
-                            <div class="flex flex-col cursor-pointer group" onclick="jumpToGameLogSkater(this.dataset.name, this.dataset.id)" data-name="${safeName}" data-id="${safeId}" title="View ${safeName} game logs">
-                                <span class="text-xs md:text-sm font-black tracking-tight text-[#001F3F] group-hover:text-blue-600 transition-colors">${p.skater}</span>
-                                <span class="pos-badge">${fullPos}</span>
+                            <div class="flex items-center gap-2.5 md:gap-3 cursor-pointer group" onclick="jumpToGameLogSkater(this.dataset.name, this.dataset.id)" data-name="${safeName}" data-id="${safeId}" title="View ${safeName} game logs">
+                                <div class="w-9 h-9 md:w-11 md:h-11 rounded-full bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-end justify-center">
+                                    ${mugUrl ? `<img src="${mugUrl}" alt="${safeName}" class="w-full h-full object-cover scale-[1.15] translate-y-0.5" onerror="this.style.display='none'">` : ''}
+                                </div>
+                                <div class="flex flex-col min-w-0">
+                                    <span class="text-xs md:text-sm font-black tracking-tight text-[#001F3F] group-hover:text-blue-600 transition-colors leading-tight">${p.skater}</span>
+                                    <span class="pos-badge">${fullPos}</span>
+                                </div>
                             </div>
                         </td>
                         <td class="text-center stat-val opacity-40 col-gp" style="font-weight: 900;">${p.gp}</td>
-                        <td class="text-center stat-val text-blue-600 col-stat" style="font-weight: 900; ${leadersSortCol === 'xg_gp' ? 'background-color: #f1f5f9; border-radius: 8px;' : ''}">${formatStat(p.xg_gp, p.xg_gp_rank)}</td>
-                        <td class="text-center stat-val opacity-60 col-stat" style="font-weight: 900; ${leadersSortCol === 'dsa_gp' ? 'background-color: #f1f5f9; border-radius: 8px; opacity: 1; color: #001F3F;' : ''}">${formatStat(p.dsa_gp, p.dsa_gp_rank)}</td>
-                        <td class="text-center stat-val opacity-60 col-stat" style="font-weight: 900; ${leadersSortCol === 'goals_gp' ? 'background-color: #f1f5f9; border-radius: 8px; opacity: 1; color: #001F3F;' : ''}">${formatStat(p.goals_gp, p.goals_gp_rank)}</td>
-                        <td class="text-center stat-val text-purple-600 col-stat" style="font-weight: 900; ${leadersSortCol === 'oi_xg_gp' ? 'background-color: #f8fafc; border-radius: 8px;' : ''}">${formatStat(p.oi_xg_gp, p.oi_xg_gp_rank)}</td>
-                        <td class="text-center stat-val text-purple-400 opacity-60 col-stat" style="font-weight: 900; ${leadersSortCol === 'oi_dsa_gp' ? 'background-color: #f8fafc; border-radius: 8px; opacity: 1;' : ''}">${formatStat(p.oi_dsa_gp, p.oi_dsa_gp_rank)}</td>
-                        <td class="text-center stat-val opacity-60 col-stat" style="font-weight: 900; ${leadersSortCol === 'assists_gp' ? 'background-color: #f8fafc; border-radius: 8px; opacity: 1; color: #9D00FF;' : ''}">${formatStat(p.assists_gp, p.assists_gp_rank)}</td>
-                        <td class="text-center stat-val text-[#001F3F] col-stat" style="font-weight: 900; ${leadersSortCol === 'total_xg_gp' ? 'background-color: #ecfeff; border-radius: 8px;' : ''}">${formatStat(p.total_xg_gp, p.total_xg_gp_rank)}</td>
+                        <td class="text-center stat-val col-stat" style="font-weight: 900; color: #001F3F; ${leadersSortCol === 'xg_gp' ? 'background-color: #f1f5f9; border-radius: 8px;' : ''}">${formatStat(p.xg_gp, p.xg_gp_rank)}</td>
+                        <td class="text-center stat-val col-stat" style="font-weight: 900; color: rgba(0, 31, 63, 0.6); ${leadersSortCol === 'dsa_gp' ? 'background-color: #f1f5f9; border-radius: 8px;' : ''}">${formatStat(p.dsa_gp, p.dsa_gp_rank)}</td>
+                        <td class="text-center stat-val col-stat" style="font-weight: 900; color: rgba(0, 31, 63, 0.6); ${leadersSortCol === 'goals_gp' ? 'background-color: #f1f5f9; border-radius: 8px;' : ''}">${formatStat(p.goals_gp, p.goals_gp_rank)}</td>
+                        <td class="text-center stat-val col-stat" style="font-weight: 900; color: #001F3F; ${leadersSortCol === 'oi_xg_gp' ? 'background-color: #f1f5f9; border-radius: 8px;' : ''}">${formatStat(p.oi_xg_gp, p.oi_xg_gp_rank)}</td>
+                        <td class="text-center stat-val col-stat" style="font-weight: 900; color: rgba(0, 31, 63, 0.6); ${leadersSortCol === 'oi_dsa_gp' ? 'background-color: #f1f5f9; border-radius: 8px;' : ''}">${formatStat(p.oi_dsa_gp, p.oi_dsa_gp_rank)}</td>
+                        <td class="text-center stat-val col-stat" style="font-weight: 900; color: rgba(0, 31, 63, 0.6); ${leadersSortCol === 'assists_gp' ? 'background-color: #f1f5f9; border-radius: 8px;' : ''}">${formatStat(p.assists_gp, p.assists_gp_rank)}</td>
+                        <td class="text-center stat-val col-stat" style="font-weight: 900; color: #001F3F; ${leadersSortCol === 'total_xg_gp' ? 'background-color: #f1f5f9; border-radius: 8px;' : ''}">${formatStat(p.total_xg_gp, p.total_xg_gp_rank)}</td>
                     </tr>
                 `;
             }).join('');
@@ -900,7 +911,7 @@
                     </p>
                 </div>
                 <div class="leaders-table-wrapper">
-                    <table class="leaders-table" style="min-width: 730px;">
+                    <table class="leaders-table" style="min-width: 785px;">
                         <thead>
                             <tr>
                                 <th class="header-basic col-team rounded-tl-2xl">Team</th>
@@ -1192,7 +1203,9 @@
                 rows = activeSkaters.map(p => {
                     const teamCode = (p.team || '').toUpperCase();
                     const logo = logoMap[teamCode] || null;
+                    const mugUrl = getSkaterMugUrl(p.statsId);
                     const fullPos = (p.pos || '').toUpperCase() === 'D' ? 'Defender' : 'Forward';
+                    const safeName = (p.skater || '').replace(/"/g, '"');
                     const safeId = (p.statsId || '').replace(/"/g, '"');
                     const matchupRow = buildMatchupStripRow(teamCode);
                     const cellStyle = `background-color: #ffffff; ${matchupRow ? 'border-bottom: none;' : 'border-bottom: 2px solid #e2e8f0;'}`;
@@ -1214,16 +1227,21 @@
 
                     return `
                         <tr class="group">
-                            <td class="col-team text-center" style="${cellStyle}">
-                                ${logo ? `<img src="${logo}" class="w-8 h-8 md:w-12 md:h-12 object-contain mx-auto">` : `<div class="w-8 h-8 md:w-12 md:h-12 bg-gray-50 rounded-xl mx-auto border-2 border-dashed border-gray-100"></div>`}
+                            <td class="col-team min-w-[52px] md:min-w-[68px] text-center" style="${cellStyle}">
+                                ${logo ? `<img src="${logo}" class="w-10 h-10 md:w-14 md:h-14 object-contain mx-auto">` : `<div class="w-10 h-10 md:w-14 md:h-14 bg-gray-50 rounded-xl mx-auto border-2 border-dashed border-gray-100"></div>`}
                             </td>
                             <td class="col-skater text-left" style="${cellStyle}">
-                                <div class="flex items-center justify-between pr-2">
-                                    <div class="flex flex-col">
-                                        <span class="text-xs md:text-sm font-black tracking-tight text-[#001F3F]">${p.skater}</span>
-                                        <span class="pos-badge">${fullPos}</span>
+                                <div class="flex items-center justify-between gap-2 pr-2">
+                                    <div class="flex items-center gap-2.5 md:gap-3 min-w-0">
+                                        <div class="w-8 h-8 md:w-12 md:h-12 rounded-full bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-end justify-center">
+                                            ${mugUrl ? `<img src="${mugUrl}" alt="${safeName}" class="w-full h-full object-cover scale-[1.15] translate-y-0.5" onerror="this.style.display='none'">` : ''}
+                                        </div>
+                                        <div class="flex flex-col min-w-0">
+                                            <span class="text-xs md:text-sm font-black tracking-tight text-[#001F3F] leading-tight">${p.skater}</span>
+                                            <span class="pos-badge">${fullPos}</span>
+                                        </div>
                                     </div>
-                                    <button onclick="removeCompareSkater(this.dataset.id)" data-id="${safeId}" class="opacity-100 md:opacity-0 group-hover:opacity-100 transition-opacity p-2 text-gray-300 hover:text-red-500 rounded-full hover:bg-red-50" title="Remove Skater">
+                                    <button onclick="removeCompareSkater(this.dataset.id)" data-id="${safeId}" class="opacity-100 md:opacity-0 group-hover:opacity-100 transition-opacity p-2 text-gray-300 hover:text-red-500 rounded-full hover:bg-red-50 shrink-0" title="Remove Skater">
                                         <svg class="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"></path></svg>
                                     </button>
                                 </div>
@@ -1238,7 +1256,7 @@
 
             section.innerHTML = `
                 <div class="leaders-table-wrapper" style="max-height: 175vh;">
-                    <table class="leaders-table" style="min-width: ${showComparePeripherals ? '990px' : '800px'};">
+                    <table class="leaders-table" style="min-width: ${showComparePeripherals ? '1050px' : '860px'};">
                         <thead>
                             <tr>
                                 <th class="header-basic col-team rounded-tl-2xl">Team</th>
@@ -1324,6 +1342,9 @@
             let html = `<div class="flex items-center gap-4 mb-6 md:mb-8">${logoUrl ? `<img src="${logoUrl}" class="w-8 h-8 md:w-12 md:h-12 object-contain">` : `<div class="w-8 h-8 md:w-12 md:h-12 bg-gray-100 flex items-center justify-center text-xs font-black">${currentTeam[0]}</div>`}<h3 class="text-[12px] md:text-[14px] font-black tracking-[0.2em] text-gray-400 uppercase">${title}</h3></div>`;
             players.forEach(p => {
                 const totalW = (p.total / maxTotal) * 100, xgPct = (p.xg_gp / p.total) * 100, oiPct = (p.oi_xg_gp / p.total) * 100;
+                const mugUrl = getSkaterMugUrl(p.statsId);
+                const safeName = (p.skater || '').replace(/"/g, '"');
+                const safeId = (p.statsId || '').replace(/"/g, '"');
                 const isAdded = selectedCompareSkaters.includes(p.statsId);
                 const btnClasses = isAdded
                     ? 'bg-[#001F3F] text-white shadow-sm'
@@ -1335,17 +1356,22 @@
                 html += `
                     <div class="chart-row cursor-pointer group rounded-xl px-2 py-1 -mx-2 hover:bg-blue-50/40 transition-colors"
                          onclick="jumpToGameLogSkater(this.dataset.name, this.dataset.id)"
-                         data-name="${p.skater}"
-                         data-id="${p.statsId}"
-                         title="View ${p.skater} game logs">
+                         data-name="${safeName}"
+                         data-id="${safeId}"
+                         title="View ${safeName} game logs">
                         <button type="button"
                                 onclick="toggleCompareSkater(event, this.dataset.id, this)"
-                                data-id="${p.statsId}"
+                                data-id="${safeId}"
                                 title="${isAdded ? 'Remove from Compare' : 'Add to Compare'}"
                                 class="w-6 h-6 md:w-7 md:h-7 rounded-full flex items-center justify-center transition-all shrink-0 ${btnClasses}">
                             ${btnIcon}
                         </button>
-                        <div class="skater-name group-hover:text-blue-600 transition-colors">${p.skater}</div>
+                        <div class="flex items-center gap-2 md:gap-3 min-w-0">
+                            <div class="w-9 h-9 md:w-11 md:h-11 rounded-full bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-end justify-center">
+                                ${mugUrl ? `<img src="${mugUrl}" alt="${safeName}" class="w-full h-full object-cover scale-[1.15] translate-y-0.5" onerror="this.style.display='none'">` : ''}
+                            </div>
+                            <div class="skater-name flex-1 min-w-0 group-hover:text-blue-600 transition-colors">${p.skater}</div>
+                        </div>
                         <div class="bar-container">
                             <div class="flex h-full overflow-hidden" style="width: ${totalW}%; border-radius: 6px;">
                                 <div class="bar-xg h-full" style="width: ${xgPct}%"><span class="label-text label-xg">${p.xg_gp.toFixed(2)}</span></div>
@@ -1977,12 +2003,11 @@
                 return;
             }
             const skaterInfo = skaterList.find(s => s.id === currentSkaterId) || skaterList[0];
-            const toiData = toiRanksMap[currentSkaterId];
-            
+
             container.innerHTML = `
                 <h2 class="page-title">GAME LOGS (LAST 2 WEEKS)</h2>
                 ${dataRangeText ? `<div class="page-timestamp">${dataRangeText}</div>` : ''}
-                <div class="flex flex-col items-center justify-center gap-4">
+                <div class="flex justify-center">
                     <div class="relative w-full max-w-sm">
                         <button onclick="toggleDropdown('main-dropdown')" id="skater-select-btn" class="w-full flex items-center justify-between px-6 md:px-8 py-4 md:py-5 bg-white border-2 border-gray-100 rounded-full md:rounded-[2.5rem] hover:border-blue-100 transition-all shadow-xl shadow-gray-200/40 group">
                             <div class="flex items-center gap-3 md:gap-4">
@@ -2008,24 +2033,12 @@
                                         ${logoMap[s.team] ? `<img src="${logoMap[s.team]}" class="w-10 h-10 object-contain">` : `<div class="w-10 h-10 bg-gray-100 rounded-lg"></div>`}
                                         <div class="flex flex-col items-start leading-tight">
                                             <span class="uppercase tracking-wider">${s.name}</span>
-                                            <span class="text-[10px] opacity-60">${s.pos} •${s.team}</span>
+                                            <span class="text-[10px] opacity-60">${s.pos} • ${s.team}</span>
                                         </div>
                                     </button>`).join('')}
                             </div>
                         </div>
                     </div>
-                    
-                    ${toiData ? `
-                    <div class="flex items-center gap-6 bg-white px-8 py-3 rounded-2xl border border-gray-100 shadow-sm animate-fade-in">
-                        <div class="flex flex-col items-center border-r border-gray-100 pr-6">
-                            <span class="text-[8px] font-black text-gray-400 uppercase tracking-widest mb-0.5 text-center">EV+PP TOI Rank<br>(Among ${skaterInfo?.pos === 'D' ? 'Defenders' : 'Forwards'})</span>
-                            <span class="text-xl font-black text-[#001F3F]">${toiData.rank}</span>
-                        </div>
-                        <div class="flex flex-col items-center pl-2">
-                            <span class="text-[8px] font-black text-gray-400 uppercase tracking-widest mb-0.5 text-center">Avg EV+PP<br>Per Game</span>
-                            <span class="text-xl font-black text-[#001F3F]">${decimalToMMSS(toiData.toi)}</span>
-                        </div>
-                    </div>` : ''}
                 </div>`;
         }
 
@@ -2274,7 +2287,37 @@
             
             const section = document.createElement('section');
             section.className = "bg-white rounded-3xl md:rounded-[3rem] shadow-2xl shadow-gray-200/40 border border-gray-50 p-6 md:p-12 relative animate-fade-in";
-            
+            const skaterInfo = skaterList.find(s => s.id === currentSkaterId) || {};
+            const toiData = toiRanksMap[currentSkaterId];
+            const mugshotUrl = getSkaterMugUrl(currentSkaterId);
+            const isDef = ['D', 'DEF'].includes((skaterInfo.pos || '').toUpperCase());
+            const posGroupLabel = isDef ? 'Defenders' : 'Forwards';
+            const posShort = skaterInfo.pos ? (isDef ? 'D' : 'F') : '';
+            const subMeta = [posShort, (skaterInfo.team || '').toUpperCase()].filter(Boolean).join(' • ');
+
+            const profileHeaderHtml = `
+                <div class="flex flex-col md:flex-row items-center justify-center md:justify-start gap-6 mb-8 border-b border-gray-50 pb-8">
+                    <div class="w-24 h-24 md:w-32 md:h-32 bg-gray-50 rounded-full border-4 border-white shadow-lg overflow-hidden flex-shrink-0 flex items-end justify-center relative">
+                        ${mugshotUrl ? `<img src="${mugshotUrl}" class="w-full h-full object-cover object-center scale-[1.15] translate-y-1 md:translate-y-1.5" onerror="this.style.display='none'">` : ''}
+                    </div>
+                    <div class="flex flex-col items-center md:items-start text-center md:text-left">
+                        <h2 class="text-2xl md:text-4xl font-black uppercase tracking-tighter text-[#001F3F]">${currentSkater}</h2>
+                        ${subMeta ? `<div class="mt-1 text-xs md:text-sm font-black tracking-widest text-gray-400 uppercase">${subMeta}</div>` : ''}
+                    </div>
+                </div>
+                ${toiData ? `
+                <div class="grid grid-cols-2 gap-3 md:gap-4 mb-10">
+                    <div class="bg-gray-50 border border-gray-200 p-3 md:p-4 rounded-2xl flex flex-col items-center justify-center shadow-sm text-center">
+                        <span class="text-[8px] font-black tracking-widest uppercase text-gray-400 mb-1">Among ${posGroupLabel}</span>
+                        <span class="text-xl md:text-2xl font-black text-[#001F3F]">${toiData.rank}</span>
+                        <span class="text-[9px] md:text-[10px] font-black tracking-wider uppercase mt-1 text-gray-500">EV+PP TOI Rank</span>
+                    </div>
+                    <div class="bg-gray-50 border border-gray-200 p-3 md:p-4 rounded-2xl flex flex-col items-center justify-center shadow-sm text-center">
+                        <span class="text-[8px] font-black tracking-widest uppercase text-gray-400 mb-1">Last 2 Weeks</span>
+                        <span class="text-xl md:text-2xl font-black text-[#001F3F]">${decimalToMMSS(toiData.toi)}</span>
+                        <span class="text-[9px] md:text-[10px] font-black tracking-wider uppercase mt-1 text-gray-500">Avg EV+PP / GP</span>
+                    </div>
+                </div>` : ''}`;
             // KEY FIX: Filter by log.key (string ID) instead of numeric ID.
             const skaterLogs = gameLogsData.filter(log => log.key === currentSkaterId).sort((a,b) => new Date(b.date) - new Date(a.date));
             const maxTOI = Math.max(...skaterLogs.map(l => l.total), 1);
@@ -2628,7 +2671,7 @@
                 </div>`;
             }
 
-            section.innerHTML = legend + xAxisTitle + `<div>${rows}</div>` + chartHtml + deploymentHtml;
+            section.innerHTML = profileHeaderHtml + legend + xAxisTitle + `<div>${rows}</div>` + chartHtml + deploymentHtml;
             container.appendChild(section);
             
             // Separate container: Recent Power Play Bump
@@ -2651,13 +2694,19 @@
                             <tbody>
                                 ${bumpSkaters.map(p => {
                                     const logo = logoMap[p.team];
+                                    const mugUrl = getSkaterMugUrl(p.id);
+                                    const safeName = (p.name || '').replace(/"/g, '"');
+                                    const safeId = (p.id || '').replace(/"/g, '"');
                                     const isSelected = p.id === currentSkaterId;
                                     const lastTwoBreakdown = p.lastTwoPPs.map(v => `${Math.round(v)}%`).join(' • ');
                                     return `
-                                        <tr onclick="jumpToGameLogSkater(this.dataset.name, this.dataset.id)" data-name="${p.name}" data-id="${p.id}" class="border-b border-gray-50 hover:bg-blue-50/40 transition-colors cursor-pointer ${isSelected ? 'bg-blue-50/60' : ''}">
+                                        <tr onclick="jumpToGameLogSkater(this.dataset.name, this.dataset.id)" data-name="${safeName}" data-id="${safeId}" class="border-b border-gray-50 hover:bg-blue-50/40 transition-colors cursor-pointer ${isSelected ? 'bg-blue-50/60' : ''}">
                                             <td class="py-3.5 px-2">
-                                                <div class="flex items-center gap-2.5 md:gap-3">
+                                                <div class="flex items-center gap-2 md:gap-3">
                                                     ${logo ? `<img src="${logo}" class="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0">` : `<div class="w-7 h-7 md:w-10 md:h-10 bg-gray-100 rounded-lg shrink-0"></div>`}
+                                                    <div class="w-7 h-7 md:w-10 md:h-10 rounded-full bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-end justify-center">
+                                                        ${mugUrl ? `<img src="${mugUrl}" alt="${safeName}" class="w-full h-full object-cover scale-[1.15] translate-y-0.5" onerror="this.style.display='none'">` : ''}
+                                                    </div>
                                                     <div class="flex flex-col leading-tight min-w-0">
                                                         <span class="text-xs md:text-sm font-black text-[#001F3F] truncate">${p.name}</span>
                                                         <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">${p.pos} • ${p.team}</span>
