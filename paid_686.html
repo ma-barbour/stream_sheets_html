@@ -360,6 +360,8 @@
         let oiXgDepsSeasonMap = {};
         let xgDeps2wMap = {};
         let oiXgDeps2wMap = {};
+        let ppDepsSeasonMap = {};
+        let ppDeps2wMap = {};
         let bpDepsMode = 'season';
         let skaterList = [];
         let opponentXGMap = {};
@@ -681,6 +683,26 @@
                 oiXgDepsSeasonMap = groupXgDeps(jsonData.oi_xg_deps_season);
                 xgDeps2wMap       = groupXgDeps(jsonData.xg_deps_2w);
                 oiXgDeps2wMap     = groupXgDeps(jsonData.oi_xg_deps_2w);
+                
+                const indexPpDeps = (arr) => {
+                    const map = {};
+                    if (!Array.isArray(arr)) return map;
+                    arr.forEach(row => {
+                        if (!row || !row.key) return;
+                        map[String(row.key)] = {
+                            ppXg: parseFloat(row.pp_xg) || 0,
+                            totalXg: parseFloat(row.total_xg) || 0,
+                            ppXgPct: parseFloat(row.pp_xg_pct) || 0,
+                            ppOiXg: parseFloat(row.pp_oi_xg) || 0,
+                            totalOiXg: parseFloat(row.total_oi_xg) || 0,
+                            ppOiXgPct: parseFloat(row.pp_oi_xg_pct) || 0
+                        };
+                    });
+                    return map;
+                };
+
+                ppDepsSeasonMap = indexPpDeps(jsonData.pp_deps_season);
+                ppDeps2wMap     = indexPpDeps(jsonData.pp_deps_2w);
                 
                 // PRE-LOAD Current Skater with Top Leader
                 let leadersSorted = [...statsData].sort((a, b) => {
@@ -2990,7 +3012,7 @@
                             <div class="flex items-center gap-3 md:gap-4">
                                 ${skaterInfo.team && logoMap[skaterInfo.team] ? `<img src="${logoMap[skaterInfo.team]}" class="w-10 h-10 md:w-16 md:h-16 object-contain">` : `<div class="w-10 h-10 md:w-16 md:h-16 bg-blue-50 text-[#001F3F] rounded-xl flex items-center justify-center text-lg md:text-xl font-black">?</div>`}
                                 <div class="flex flex-col items-start text-left">
-                                    <span class="text-[8px] md:text-[9px] font-black text-gray-400 uppercase tracking-widest mb-0.5 opacity-60">Selected Profile</span>
+                                    <span class="text-[8px] md:text-[9px] font-black text-gray-400 uppercase tracking-widest mb-0.5 opacity-60">Selected Skater</span>
                                     <span class="font-black text-xl md:text-2xl tracking-tighter uppercase leading-tight text-[#001F3F]">${currentBPSkater}</span>
                                     <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">${skaterInfo.pos || ''} • ${skaterInfo.team || ''}</span>
                                 </div>
@@ -3315,6 +3337,53 @@
             const assistDeps = (isSeasonDeps ? assistDepsSeasonMap : assistDeps2wMap)[currentBPSkaterId] || [];
             const xgDeps = (isSeasonDeps ? xgDepsSeasonMap : xgDeps2wMap)[currentBPSkaterId] || [];
             const oiXgDeps = (isSeasonDeps ? oiXgDepsSeasonMap : oiXgDeps2wMap)[currentBPSkaterId] || [];
+            const ppDep = (isSeasonDeps ? ppDepsSeasonMap : ppDeps2wMap)[currentBPSkaterId] || null;
+
+            const buildPpDepCard = ({ title, ppVal, totalVal, pct, emptyMsg, barColor }) => {
+                const hasData = totalVal > 0;
+                const pctDisplay = hasData ? `${Math.round(pct)}%` : '—';
+                const ratioDisplay = hasData
+                    ? `${ppVal.toFixed(2)}/${totalVal.toFixed(2)}`
+                    : emptyMsg;
+                const barWidth = (hasData && ppVal > 0) ? Math.max(4, Math.min(100, pct)) : 0;
+
+                return `
+                    <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
+                        <div class="border-b border-gray-200 pb-2 mb-3 text-center">
+                            <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">${title}</span>
+                        </div>
+                        <div class="flex items-baseline justify-between gap-2 mb-2.5">
+                            <span class="text-lg md:text-xl font-black text-[#001F3F] tracking-tight">${pctDisplay}</span>
+                            <span class="text-[10px] md:text-xs font-bold text-gray-400">${ratioDisplay}</span>
+                        </div>
+                        <div class="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
+                            <div class="h-full rounded-full transition-all duration-500" style="width: ${barWidth}%; background-color: ${barColor};"></div>
+                        </div>
+                    </div>`;
+            };
+
+            const ppDepCardsHtml = ppDep ? `
+                <div class="mb-8">
+                    <h4 class="text-[9px] md:text-[10px] font-black tracking-[0.2em] text-gray-400 uppercase text-center mb-3">Power Play Dependencies</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        ${buildPpDepCard({
+                            title: "% of Skater's xG on PP",
+                            ppVal: ppDep.ppXg,
+                            totalVal: ppDep.totalXg,
+                            pct: ppDep.ppXgPct,
+                            emptyMsg: 'No shot xG in this period',
+                            barColor: '#FFEE00'
+                        })}
+                        ${buildPpDepCard({
+                            title: '% of On-Ice xG on PP',
+                            ppVal: ppDep.ppOiXg,
+                            totalVal: ppDep.totalOiXg,
+                            pct: ppDep.ppOiXgPct,
+                            emptyMsg: 'No on-ice xG in this period',
+                            barColor: '#9D00FF'
+                        })}
+                    </div>
+                </div>` : '';
 
             const buildDepList = (items, barColor, emptyMsg, isXg = false) => {
                 if (!items.length) {
@@ -3330,10 +3399,10 @@
                         ? `${d.val.toFixed(2)} of ${d.total.toFixed(2)} xG`
                         : `${d.primary} primary of ${d.count}`;
                     return `
-                        <div class="mb-3 last:mb-0" title="${tooltipText}">
-                            <div class="flex items-center justify-between gap-2 mb-1">
-                                <div class="flex items-center gap-2 min-w-0">
-                                    <div class="w-6 h-6 rounded-full bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-end justify-center">
+                        <div class="mb-3.5 last:mb-0" title="${tooltipText}">
+                            <div class="flex items-center justify-between gap-2 mb-1.5">
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <div class="w-8 h-8 rounded-full bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-end justify-center">
                                         ${pMug ? `<img src="${pMug}" class="w-full h-full object-cover scale-[1.15] translate-y-0.5" onerror="this.style.display='none'">` : ''}
                                     </div>
                                     <span class="text-xs font-black text-[#001F3F] truncate">${d.partner}</span>
@@ -3354,7 +3423,9 @@
                 Object.keys(goalDepsSeasonMap).length > 0 ||
                 Object.keys(assistDepsSeasonMap).length > 0 ||
                 Object.keys(xgDepsSeasonMap).length > 0 ||
-                Object.keys(oiXgDepsSeasonMap).length > 0;
+                Object.keys(oiXgDepsSeasonMap).length > 0 ||
+                Object.keys(ppDepsSeasonMap).length > 0 ||
+                Object.keys(ppDeps2wMap).length > 0;
 
             const dependenciesHtml = hasAnyDepsData ? `
                 <div class="mt-8 pt-8 border-t border-gray-50">
@@ -3369,34 +3440,38 @@
                             <button onclick="setBPDepsMode('2w')" class="px-5 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest transition-all ${!isSeasonDeps ? 'bg-[#001F3F] text-white shadow-md' : 'text-gray-400 hover:text-[#001F3F]'}">Last 2 Weeks</button>
                         </div>
                     </div>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
-                            <div class="flex items-center justify-between border-b border-gray-200 pb-2 mb-4">
-                                <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">Goal Dependencies</span>
-                                <span class="text-[8px] font-black tracking-widest text-gray-400 uppercase">% of Goals Assisted By</span>
+                    ${ppDepCardsHtml}
+                    <div>
+                        <h4 class="text-[9px] md:text-[10px] font-black tracking-[0.2em] text-gray-400 uppercase text-center mb-3">Teammate Dependencies</h4>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
+                                <div class="flex items-center justify-between border-b border-gray-200 pb-2 mb-4">
+                                    <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">Goal Dependencies</span>
+                                    <span class="text-[8px] font-black tracking-widest text-gray-400 uppercase">% of Goals Assisted By</span>
+                                </div>
+                                ${buildDepList(goalDeps, '#FFEE00', 'No assisted goals in this period', false)}
                             </div>
-                            ${buildDepList(goalDeps, '#FFEE00', 'No assisted goals in this period', false)}
-                        </div>
-                        <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
-                            <div class="flex items-center justify-between border-b border-gray-200 pb-2 mb-4">
-                                <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">Assist Dependencies</span>
-                                <span class="text-[8px] font-black tracking-widest text-gray-400 uppercase">% of Assists on Goals By</span>
+                            <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
+                                <div class="flex items-center justify-between border-b border-gray-200 pb-2 mb-4">
+                                    <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">Assist Dependencies</span>
+                                    <span class="text-[8px] font-black tracking-widest text-gray-400 uppercase">% of Assists on Goals By</span>
+                                </div>
+                                ${buildDepList(assistDeps, '#9D00FF', 'No assists in this period', false)}
                             </div>
-                            ${buildDepList(assistDeps, '#9D00FF', 'No assists in this period', false)}
-                        </div>
-                        <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
-                            <div class="flex items-center justify-between border-b border-gray-200 pb-2 mb-4">
-                                <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">xG Dependencies</span>
-                                <span class="text-[8px] font-black tracking-widest text-gray-400 uppercase">% of Skater's xG With</span>
+                            <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
+                                <div class="flex items-center justify-between border-b border-gray-200 pb-2 mb-4">
+                                    <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">xG Dependencies</span>
+                                    <span class="text-[8px] font-black tracking-widest text-gray-400 uppercase">% of Skater's xG With</span>
+                                </div>
+                                ${buildDepList(xgDeps, '#FFEE00', 'No shot xG in this period', true)}
                             </div>
-                            ${buildDepList(xgDeps, '#FFEE00', 'No shot xG in this period', true)}
-                        </div>
-                        <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
-                            <div class="flex items-center justify-between border-b border-gray-200 pb-2 mb-4">
-                                <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">On-Ice xG Dependencies</span>
-                                <span class="text-[8px] font-black tracking-widest text-gray-400 uppercase">% of On-Ice xG By</span>
+                            <div class="border border-gray-100 p-5 rounded-3xl bg-gray-50/30">
+                                <div class="flex items-center justify-between border-b border-gray-200 pb-2 mb-4">
+                                    <span class="text-[10px] md:text-xs font-black tracking-[0.15em] text-[#001F3F] uppercase">On-Ice xG Dependencies</span>
+                                    <span class="text-[8px] font-black tracking-widest text-gray-400 uppercase">% of On-Ice xG By</span>
+                                </div>
+                                ${buildDepList(oiXgDeps, '#9D00FF', 'No on-ice xG in this period', true)}
                             </div>
-                            ${buildDepList(oiXgDeps, '#9D00FF', 'No on-ice xG in this period', true)}
                         </div>
                     </div>
                 </div>` : '';
