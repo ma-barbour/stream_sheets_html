@@ -572,6 +572,21 @@
                     }
                     return Object.values(obj)[0];
                 };
+                
+                const getNullableNum = (obj, candidates) => {
+                    const keys = Object.keys(obj);
+                    const kLower = keys.map(k => k.toLowerCase());
+                    for (let c of candidates) {
+                        const idx = kLower.indexOf(c);
+                        if (idx !== -1) {
+                            const raw = obj[keys[idx]];
+                            if (raw === null || raw === undefined || raw === '') return null;
+                            const num = parseFloat(raw);
+                            return Number.isFinite(num) ? num : null;
+                        }
+                    }
+                    return null;
+                };
 
                 // 7. Process Full Season Data
                 if (jsonData.full_season) {
@@ -581,8 +596,8 @@
                         toi_gp: parseFloat(getField(row, ['toi_gp', 'toi/gp'])) || 0,
                         goals: parseInt(getField(row, ['goals', 'g'])) || 0,
                         assists: parseInt(getField(row, ['assists', 'a'])) || 0,
-                        shots: parseInt(getField(row, ['shots', 'sog'])) || 0,
-                        
+                        shots: getNullableNum(row, ['shots', 'sog']),
+
                         // Individual xG
                         xg: parseFloat(getField(row, ['xg'])) || 0,
                         xg_rank: parseInt(getField(row, ['xg_rank'])) || 0,
@@ -590,7 +605,7 @@
                         xg_gp_rank: parseInt(getField(row, ['xg_gp_rank'])) || 0,
                         xg_hour: parseFloat(getField(row, ['xg_hour', 'xg_per_hour', 'xg/60'])) || 0,
                         xg_hour_rank: parseInt(getField(row, ['xg_hour_rank'])) || 0,
-                        
+
                         // Individual DSA
                         dsa: parseFloat(getField(row, ['dsa'])) || 0,
                         dsa_rank: parseInt(getField(row, ['dsa_rank'])) || 0,
@@ -613,7 +628,14 @@
                         oi_dsa_gp: parseFloat(getField(row, ['oi_dsa_gp'])) || 0,
                         oi_dsa_gp_rank: parseInt(getField(row, ['oi_dsa_gp_rank'])) || 0,
                         oi_dsa_hour: parseFloat(getField(row, ['oi_dsa_hour'])) || 0,
-                        oi_dsa_hour_rank: parseInt(getField(row, ['oi_dsa_hour_rank'])) || 0
+                        oi_dsa_hour_rank: parseInt(getField(row, ['oi_dsa_hour_rank'])) || 0,
+
+                        // Shooting Signature Percentiles
+                        pct_shots_hr: getNullableNum(row, ['pct_shots_hr']),
+                        pct_proximity: getNullableNum(row, ['pct_proximity']),
+                        pct_mdn_xg: getNullableNum(row, ['pct_mdn_xg']),
+                        pct_quick_strike: getNullableNum(row, ['pct_quick_strike']),
+                        pct_rebounds: getNullableNum(row, ['pct_rebounds'])
                     }));
                 }
 
@@ -3122,6 +3144,119 @@
             const fs_max_dsa_hour = getMaxRank(fullSeasonData, 'dsa_hour_rank', skaterInfo.pos);
             const fs_max_oi_xg_hour = getMaxRank(fullSeasonData, 'oi_xg_hour_rank', skaterInfo.pos);
             const fs_max_oi_dsa_hour = getMaxRank(fullSeasonData, 'oi_dsa_hour_rank', skaterInfo.pos);
+            // --- Shooting Signature Radar ---
+            const MIN_RADAR_SHOTS = 5;
+            const isBPDef = ['D', 'DEF'].includes((skaterInfo.pos || '').toUpperCase());
+            const radarPosLabel = isBPDef ? 'DEFENDERS' : 'FORWARDS';
+
+            const radarAxes = [
+                { label: 'SHOT VOLUME',  val: fs.pct_shots_hr,     anchor: 'middle', dx: 0,   dy: -21 },
+                { label: 'PROXIMITY',    val: fs.pct_proximity,    anchor: 'start',  dx: 18,  dy: 3.5 },
+                { label: 'MEDIAN xG',    val: fs.pct_mdn_xg,       anchor: 'start',  dx: 10,  dy: 26  },
+                { label: 'QUICK STRIKE', val: fs.pct_quick_strike, anchor: 'end',    dx: -10, dy: 26  },
+                { label: 'REBOUNDS',     val: fs.pct_rebounds,     anchor: 'end',    dx: -18, dy: 3.5 }
+            ];
+
+            const hasRadarData =
+                radarAxes.every(a => typeof a.val === 'number' && Number.isFinite(a.val)) &&
+                (fs.shots === null || fs.shots >= MIN_RADAR_SHOTS);
+
+            let shootingSignatureBodyHtml = '';
+
+            if (!hasRadarData) {
+                shootingSignatureBodyHtml = `
+                    <div class="border border-dashed border-gray-200 rounded-3xl py-10 px-6 text-center bg-gray-50/40">
+                        <p class="text-[10px] md:text-xs font-black uppercase tracking-widest text-gray-400">
+                            Awaiting more shot data
+                        </p>
+                    </div>`;
+            } else {
+                const svgW = 400, svgH = 286;
+                const cx = 200, cy = 152, R = 94;
+                const nAxes = radarAxes.length;
+
+                const ptAt = (i, pct) => {
+                    const angle = (i * 2 * Math.PI) / nAxes;
+                    const r = (pct / 100) * R;
+                    return {
+                        x: cx + r * Math.sin(angle),
+                        y: cy - r * Math.cos(angle)
+                    };
+                };
+
+                const ringsHtml = [100, 75, 50, 25].map(level => {
+                    const pts = radarAxes.map((_, i) => {
+                        const p = ptAt(i, level);
+                        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+                    }).join(' ');
+                    if (level === 50) {
+                        return `<polygon points="${pts}" fill="none" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="4,3" />`;
+                    }
+                    const fill = level === 100 ? '#f8fafc' : 'none';
+                    return `<polygon points="${pts}" fill="${fill}" stroke="#e2e8f0" stroke-width="${level === 100 ? '1.3' : '1'}" />`;
+                }).join('');
+
+                const spokesHtml = radarAxes.map((_, i) => {
+                    const end = ptAt(i, 100);
+                    return `<line x1="${cx}" y1="${cy}" x2="${end.x.toFixed(1)}" y2="${end.y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" />`;
+                }).join('');
+
+                const polyPts = radarAxes.map((a, i) => {
+                    const clamped = Math.max(0, Math.min(100, a.val));
+                    const p = ptAt(i, clamped);
+                    return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+                }).join(' ');
+
+                const dotsHtml = radarAxes.map((a, i) => {
+                    const clamped = Math.max(0, Math.min(100, a.val));
+                    const pctRounded = Math.round(clamped);
+                    const p = ptAt(i, clamped);
+                    const numFontSize = pctRounded >= 100 ? '8.2' : '10';
+                    const letterSpacing = pctRounded >= 100 ? '-0.04em' : '0';
+                    return `
+                        <g>
+                            <title>${a.label}: ${pctRounded}th percentile</title>
+                            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="10.5" fill="#001F3F" stroke="#ffffff" stroke-width="1.5" />
+                            <text x="${p.x.toFixed(1)}" y="${p.y.toFixed(1)}" dy="0.36em" fill="#ffffff" font-size="${numFontSize}" font-weight="900" letter-spacing="${letterSpacing}" text-anchor="middle">${pctRounded}</text>
+                        </g>`;
+                }).join('');
+
+                const labelsHtml = radarAxes.map((a, i) => {
+                    const end = ptAt(i, 100);
+                    const lx = end.x + a.dx;
+                    const ly = end.y + a.dy;
+                    return `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" fill="#001F3F" font-size="10" font-weight="900" letter-spacing="0.06em" text-anchor="${a.anchor}">${a.label}</text>`;
+                }).join('');
+
+                shootingSignatureBodyHtml = `
+                    <div class="border border-gray-100 p-3 md:p-6 rounded-3xl bg-white shadow-sm">
+                        <div class="w-full max-w-md mx-auto">
+                            <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full h-auto overflow-visible font-sans select-none">
+                                ${ringsHtml}
+                                ${spokesHtml}
+                                <polygon points="${polyPts}" fill="#FFEE00" fill-opacity="0.45" stroke="#001F3F" stroke-width="2.4" stroke-linejoin="round" />
+                                ${dotsHtml}
+                                ${labelsHtml}
+                            </svg>
+                        </div>
+                        <p class="mt-3 pt-3 border-t border-gray-50 text-[8px] md:text-[9px] font-bold uppercase tracking-widest text-gray-400 text-center leading-relaxed">
+                            PROXIMITY REFLECTS CLOSER MEDIAN SHOT DISTANCE<br>
+                            QUICK STRIKE REFLECTS RUSH AND COUNTER ATTACKS<br>
+                            REBOUNDS ARE REDUCED BY POTENTIAL PUCK JAMMING
+                        </p>
+                    </div>`;
+            }
+
+            const shootingSignatureHtml = `
+                <div class="mb-10">
+                    <div class="flex flex-col items-center gap-2 mb-5">
+                        <h3 class="text-[10px] md:text-xs font-black tracking-[0.2em] text-[#001F3F] uppercase">Shooting Signature</h3>
+                        <p class="text-[8px] text-center md:text-[9px] font-black uppercase tracking-widest text-gray-400 max-w-md leading-relaxed">
+                            FULL SEASON PERCENTILES (${radarPosLabel})
+                        </p>
+                    </div>
+                    ${shootingSignatureBodyHtml}
+                </div>`;
 
             // --- Rolling Average Trends (Stacked: xG vs Goals, On-Ice xG vs Assists) ---
             const toArr = (v) => Array.isArray(v) ? v : (v !== undefined && v !== null ? [v] : []);
@@ -3573,6 +3708,9 @@
                     </div>
                 </div>
 
+                <!-- Shooting Signature -->
+                ${shootingSignatureHtml}
+                
                 <!-- Rolling Averages -->
                 ${rollingHtml}
 
